@@ -54,7 +54,7 @@ function pokeapi(url,opt){ const p=url.split('/api/v2/')[1], json=o=>({status:20
     if(!f&&!name) return {status:404,headers:CORS,body:''};
     const [id,sp,t1,t2]=f||[SPECIES[name][0],SPECIES[name][0],SPECIES[name][1],SPECIES[name][2]];
     return json({id,species:ref(BYID[sp],'pokemon-species',sp),types:[t1,t2].filter(Boolean).map(t=>({type:{name:t}})),
-      stats:['hp','attack','defense','special-attack','special-defense','speed'].map(n=>({base_stat:80,stat:{name:n}}))}); }
+      stats:['hp','attack','defense','special-attack','special-defense','speed'].map(n=>({base_stat:f?105:80,stat:{name:n}}))}); }
   return {status:404,headers:CORS,body:''}; }
 
 /* ---- a device: its own storage, its own page ---- */
@@ -65,7 +65,7 @@ async function device(opt={}){
   await c.route('**/*',async r=>{ const u=r.request().url();
     if(u.startsWith('http://localhost')) return r.continue();
     if(u.startsWith('https://api.github.com/')&&opt.cloud) return opt.cloud.route(r);
-    if(u.includes('pokeapi.co')){ const a=pokeapi(u,opt); return a?r.fulfill(a):r.abort(); }
+    if(u.includes('pokeapi.co')){ if(opt.log) opt.log.push(u.split('/api/v2/')[1]); const a=pokeapi(u,opt); return a?r.fulfill(a):r.abort(); }
     if(opt.route){ const a=opt.route(u,r); if(a) return r.fulfill(a); }
     return r.abort(); });
   const seed={}; if(opt.archive) seed[KEY]=JSON.stringify(opt.archive);

@@ -2389,8 +2389,8 @@ const DATA = {
 
 /* ================= reference ================= */
 const MEGA_CLASSIC=['venusaur','charizard','blastoise','beedrill','pidgeot','alakazam','slowbro','gengar','kangaskhan','pinsir','gyarados','aerodactyl','mewtwo','ampharos','steelix','scizor','heracross','houndoom','tyranitar','sceptile','blaziken','swampert','gardevoir','sableye','mawile','aggron','medicham','manectric','sharpedo','camerupt','altaria','banette','absol','glalie','salamence','metagross','latias','latios','rayquaza','lopunny','garchomp','lucario','abomasnow','gallade','audino','diancie'];
-const MEGA_ZA=['raichu','clefable','victreebel','starmie','dragonite','meganium','feraligatr','skarmory','chimecho','staraptor','froslass','heatran','darkrai','emboar','excadrill','scolipede','scrafty','eelektross','chandelure','golurk','chesnaught','delphox','greninja','pyroar','floette','meowstic','malamar','barbaracle','dragalge','hawlucha','zygarde','crabominable','golisopod','drampa','magearna','zeraora','falinks','scovillain','glimmora','tatsugiri','baxcalibur'];
-const GMAXL=['venusaur','charizard','blastoise','butterfree','pikachu','meowth','machamp','gengar','kingler','lapras','eevee','snorlax','garbodor','melmetal','rillaboom','cinderace','inteleon','corviknight','orbeetle','drednaw','coalossal','flapple','appletun','sandaconda','toxtricity','centiskorch','hatterene','grimmsnarl','alcremie','copperajah','duraludon','urshifu'];
+const MEGA_ZA=['raichu','clefable','victreebel','starmie','dragonite','meganium','feraligatr','skarmory','chimecho','staraptor','froslass','heatran','darkrai','emboar','excadrill','scolipede','scrafty','eelektross','chandelure','golurk','chesnaught','delphox','greninja','pyroar','eternalflowerfloette','meowstic','malamar','barbaracle','dragalge','hawlucha','zygarde','crabominable','golisopod','drampa','magearna','zeraora','falinks','scovillain','glimmora','tatsugiri','baxcalibur'];
+const GMAXL=['venusaur','charizard','blastoise','butterfree','pikachu','meowth','machamp','gengar','kingler','lapras','eevee','snorlax','garbodor','melmetal','rillaboom','cinderace','inteleon','corviknight','orbeetle','drednaw','coalossal','flapple','appletun','sandaconda','toxtricity','centiskorch','hatterene','grimmsnarl','alcremie','copperajah','duraludon','urshifu','lowkeytoxtricity','rapidstrikeurshifu'];
 const MEGA=new Set([...MEGA_CLASSIC,...MEGA_ZA]), GMAXS=new Set(GMAXL);
 const FIX={'mrmime':'mr-mime','mrrime':'mr-rime','mimejr':'mime-jr','typenull':'type-null','tapukoko':'tapu-koko',
  'nidoranf':'nidoran-f','nidoranm':'nidoran-m','porygonz':'porygon-z','jangmoo':'jangmo-o','hakamoo':'hakamo-o','kommoo':'kommo-o',
@@ -2417,6 +2417,9 @@ function apiKeys(n){
   add(hy+suf); add(flat+suf);
   if(suf){ if(FIX[flat]) add(FIX[flat]); add(hy); add(flat); }
   if(FORMBASE[flat]) add(FORMBASE[flat]);     // a Pokedex lists the species, not the form
+  /* "Heat Rotom" is rotom-heat to the API and plain rotom to a Pokedex. The species is the
+     last word, or for the Oricorio styles the first; a word that isn't a species matches nothing. */
+  const w=clean.split(' '); if(w.length>1){ const last=w[w.length-1]; add(last+'-'+w.slice(0,-1).join('-')); add(last); add(w[0]); }
   return out;
 }
 /* Gen 8 starts at 810 — anything from there debuted on Switch, as did every
@@ -2443,14 +2446,19 @@ const RUNDEX={'Crystal':'original-johto','Pure Crystal':'original-johto','Liquid
  'Sword':'galar','Shield':'galar','Isle of Armour':'isle-of-armor','Crown Tundra':'crown-tundra',
  'Legends: Arceus':'hisui','Scarlet':'paldea','Violet':'paldea',
  'X':'kalos-central','Y':'kalos-central','Wilting Y':'kalos-central',
- 'Teal Mask':'kitakami','Indigo Disk':'blueberry','Legends Z-A':'lumiose'};
+ 'Teal Mask':'kitakami','Indigo Disk':'blueberry','Legends Z-A':'lumiose-city'};
+/* games whose Pokédex comes in several parts: being in any one of them counts */
+const DEXPARTS={'kalos-central':['kalos-central','kalos-coastal','kalos-mountain'],'lumiose-city':['lumiose-city','hyperspace']};
 /* firstGen records when this Pokemon's LINE first becomes obtainable, which is not
    the same as when the form appears. Hisuian Arcanine needs a Hisuian Growlithe, so
    its line starts in Gen 8; Hisuian Typhlosion comes off a normal Cyndaquil, so its
    line starts in Gen 2 and simply cannot be evolved until Legends: Arceus. */
 const gmeta=g=>(DATA.gameMeta&&DATA.gameMeta[g])||null;
 const runGenOf=g=>{const m=gmeta(g); return (m&&m.gen)||RUNGEN[g]||0;};
-const runDexOf=g=>{const m=gmeta(g); return (m&&m.dex!=null)?m.dex:(RUNDEX[g]||'');};
+const runDexOf=g=>{const m=gmeta(g), k=(m&&m.dex!=null)?m.dex:(RUNDEX[g]||''); return k==='lumiose'?'lumiose-city':k;};
+/* the lists behind the strict rule, or null while any part is missing — a gap must not read as "not in the dex" */
+const runDexSets=g=>{const k=runDexOf(g); if(!k||!AVAIL) return null;
+  const parts=(DEXPARTS[k]||[k]).map(n=>[n,AVAIL['d_'+n]]); return parts.every(([,s])=>s&&s.size)?parts:null;};
 const genOf=r=>{const m=/Generation\s+(\d+)/.exec((r&&r.firstGen)||'');
   if(m) return +m[1];
   return (r&&r.dex)?genOfDex(r.dex):0;};
@@ -2462,14 +2470,8 @@ function addBlock(run,rec){
   const rg=runGenOf(run.game), sg=genOf(rec);
   if(rg&&sg&&sg>rg) return rec.species+' is Generation '+sg+' \u2014 '+run.game+' is Generation '+rg+'.';
   if(addRule==='strict'){
-    const key=runDexOf(run.game);
-    if(key){
-      // Kalos is split across three regional dexes; membership in any one counts
-      const names=key.indexOf('kalos')===0?['kalos-central','kalos-coastal','kalos-mountain']:[key];
-      const sets=names.map(n=>AVAIL&&AVAIL['d_'+n]).filter(s=>s&&s.size);
-      if(sets.length&&!sets.some(s=>inThisDex(rec,names[sets.indexOf(s)],s)))
-        return rec.species+" isn't in the "+run.game+' Pok\u00e9dex.';
-    }
+    const parts=runDexSets(run.game);
+    if(parts&&!parts.some(([n,s])=>inThisDex(rec,n,s))) return rec.species+" isn't in the "+run.game+' Pok\u00e9dex.';
   }
   return null;
 }
@@ -2482,7 +2484,7 @@ const DEXGEN={'kanto':1,'original-johto':2,'updated-johto':4,'hoenn':3,'updated-
  'original-sinnoh':4,'extended-sinnoh':4,'original-unova':5,'updated-unova':5,
  'kalos-central':6,'kalos-coastal':6,'kalos-mountain':6,'original-alola':7,'updated-alola':7,
  'letsgo-kanto':8,'galar':8,'isle-of-armor':8,'crown-tundra':8,'hisui':8,
- 'paldea':9,'kitakami':9,'blueberry':9,'lumiose':9,'legends-z-a':9};
+ 'paldea':9,'kitakami':9,'blueberry':9,'lumiose-city':9,'hyperspace':9};
 const DEXREGION={'original-alola':'alola','updated-alola':'alola',
  'galar':'galar','isle-of-armor':'galar','crown-tundra':'galar',
  'hisui':'hisui','paldea':'paldea','kitakami':'paldea','blueberry':'paldea'};
@@ -2519,6 +2521,7 @@ function inThisDex(rec,dexName,set){
   const reg=formRegion(rec.species), dr=DEXREGION[dexName]||null, base=bareSlug(rec.species);
   if(reg){
     if((DEXGEN[dexName]||9)<REGION_GEN[reg]) return false;      // the form didn't exist yet
+    if(reg==='hisui'&&dr==='galar') return false;               // same generation, but Sword and Shield never took them
     if(dr&&dr!==reg&&VARSET[dr]&&VARSET[dr].has(base)) return false;  // that dex lists a different variant
   }else if(dr&&VARSET[dr]&&VARSET[dr].has(base)) return false;   // only the variant is in that dex
   return true;
@@ -2683,7 +2686,30 @@ let AVCACHE=null, AVAT=null;                 // cached Pokédex membership + whe
 let restrictSwitch=true;
 const SWITCH_KEYS=['swsh','pla','sv','za'];
 const availKnown=()=>!!AVAT;
-const inSwitchEra=r=>nativeToSwitch(r)||SWITCH_KEYS.some(k=>r&&r[k]);
+/* Two Switch releases have no column of their own: Brilliant Diamond and Shining Pearl hold
+   everything up to #493, and Let's Go the first 151 with their Alolan forms, plus Meltan's line. */
+const inRemakes=r=>{const d=(r&&r.dex)||0, reg=formRegion(r&&r.species);
+  return d>0&&((d<=493&&!reg)||(d<=151&&reg==='alola')||d===808||d===809);};
+const inSwitchEra=r=>nativeToSwitch(r)||inRemakes(r)||SWITCH_KEYS.some(k=>r&&r[k]);
+/* A game's own Pokédex isn't the whole story: these can be brought in from HOME without being
+   listed there. Taken from Pokémon Showdown's data for each game. */
+const FROMHOME={swsh:new Set(('meowth meowth-alola ponyta rapidash slowpoke slowbro farfetchd weezing mr-mime articuno '+
+    'zapdos moltres mewtwo mew slowking corsola raikou entei suicune lugia hooh celebi treecko '+
+    'grovyle sceptile torchic combusken blaziken mudkip marshtomp swampert zigzagoon linoone '+
+    'latias latios kyogre groudon rayquaza jirachi uxie mesprit azelf dialga palkia heatran '+
+    'regigigas giratina cresselia victini darumaka darmanitan yamask stunfisk tornadus thundurus '+
+    'reshiram zekrom landorus kyurem keldeo genesect xerneas yveltal zygarde diancie volcanion '+
+    'rowlet dartrix decidueye litten torracat incineroar popplio brionne primarina tapu-koko '+
+    'tapulele tapubulu tapufini cosmog cosmoem solgaleo lunala nihilego buzzwole pheromosa '+
+    'xurkitree celesteela kartana guzzlord necrozma magearna marshadow poipole naganadel '+
+    'stakataka blacephalon zeraora meltan melmetal').split(' ')),
+  sv:new Set(('tauros articuno articuno-galar zapdos zapdos-galar moltres moltres-galar mewtwo mew wooper '+
+    'raikou entei suicune lugia hooh regirock regice registeel latias latios kyogre groudon '+
+    'rayquaza jirachi deoxys uxie mesprit azelf dialga palkia heatran regigigas giratina '+
+    'cresselia phione manaphy darkrai shaymin arceus cobalion terrakion virizion tornadus '+
+    'thundurus reshiram zekrom landorus kyurem keldeo meloetta diancie hoopa volcanion cosmog '+
+    'cosmoem solgaleo lunala necrozma magearna perrserker zacian zamazenta eternatus kubfu '+
+    'urshifu zarude regieleki regidrago glastrier spectrier calyrex wyrdeer sneasler enamorus').split(' '))};
 function switchBlock(rec){
   if(!restrictSwitch||!availKnown()) return null;     // never block on data we don't have
   if(inSwitchEra(rec)) return null;
@@ -2807,15 +2833,15 @@ function adopt(s){ const d=cleanDoc(checkArchive(s));
   undoAct=null;                               // an undo holds on to the lists being replaced
   DATA.playthroughs=d.playthroughs; DATA.pool=d.pool;
   if(s.gameColors)DATA.gameColors=d.gameColors; if(s.logos)DATA.logos=d.logos;
-  if(isObj(s.base))BASE={...s.base,maxDex:asNum(s.base.maxDex)||0,dexes:(s.base.dexes||[]).map(asText),
-    extra:(s.base.extra||[]).filter(isObj).map(x=>({name:asText(x.name),label:asText(x.label)}))};
+  if(isObj(s.base))BASE={maxDex:Math.max(BASE.maxDex||0,asNum(s.base.maxDex)||0),
+    dexes:[...new Set([...BASE.dexes||[],...(s.base.dexes||[]).map(asText)])],
+    extra:[...BASE.extra||[],...(s.base.extra||[]).filter(isObj).map(x=>({name:asText(x.name),label:asText(x.label)}))]
+      .filter((x,i,a)=>x.name&&!DEXGAME[x.name]&&a.findIndex(y=>y.name===x.name)===i)};
   if(s.comp)DATA.comp=d.comp;
   if(s.gameMeta)DATA.gameMeta=d.gameMeta;
   DATA.baseStats=Object.assign(DATA.baseStats||{},d.baseStats);
   DATA.altForms=Object.assign(DATA.altForms||{},d.altForms);
-  if(isObj(s.avail)&&s.availAt){ AVAT=asText(s.availAt);
-    AVAIL=mapVals(s.avail,v=>Array.isArray(v)?new Set(v.map(asText)):null);
-    AVAIL._ok=Object.keys(s.avail).length; AVAIL._of=AVAIL._ok; AVCACHE=AVAIL; }
+  if(isObj(s.avail)&&s.availAt) takeAvail(s.avail,asText(s.availAt));
   ensureIds(); }
 
 /* One copy is set aside whenever something is about to replace this device's archive. */
@@ -2849,7 +2875,19 @@ function importJSON(){const i=document.createElement('input');i.type='file';i.ac
 /* ================= live data ================= */
 const API='https://pokeapi.co/api/v2/';
 const DEXES=[['galar','swsh'],['isle-of-armor','swsh'],['crown-tundra','swsh'],['hisui','pla'],
-  ['paldea','sv'],['kitakami','sv'],['blueberry','sv'],['lumiose','za'],['legends-z-a','za']];
+  ['paldea','sv'],['kitakami','sv'],['blueberry','sv'],['lumiose-city','za'],['hyperspace','za']];
+const DEXGAME=Object.fromEntries(DEXES);
+/* AVAIL holds a set of species per Pokédex (d_…) and, built from those, one per game. */
+function setAvail(per){ const a={swsh:new Set(),pla:new Set(),sv:new Set(),za:new Set()};
+  for(const n in per){ a['d_'+n]=per[n]; const g=DEXGAME[n]||(EXTRA.some(x=>x.name===n)?'x_'+n:'');
+    if(g) a[g]=new Set([...(a[g]||[]),...per[n]]); }
+  a._ok=a._of=Object.keys(per).length; AVAIL=AVCACHE=a; }
+const dexSets=()=>Object.fromEntries(Object.entries(AVAIL||{}).filter(([k,s])=>k.slice(0,2)==='d_'&&s.size).map(([k,s])=>[k.slice(2),s]));
+/* Keep whichever lists are newer, and any the other side is missing. */
+function takeAvail(lists,at){ const newer=!AVAT||at>=AVAT, have=dexSets();
+  for(const k in lists){ const n=k.slice(2), v=lists[k];
+    if(k.slice(0,2)==='d_'&&Array.isArray(v)&&v.length&&(newer||!have[n])) have[n]=new Set(v.map(asText)); }
+  setAvail(have); if(newer&&at) AVAT=at; }
 const setLive=(s,t)=>{$('liveChip').className='savechip '+s;$('liveTxt').textContent=t;};
 async function j(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json();}
 const AVKEYS=()=>[['SwSh','swsh'],['Arceus','pla'],['SV','sv'],['Z-A','za'],
@@ -2861,23 +2899,18 @@ function applyLive(o){
   if(id&&id<=1400&&!o.dex) o.dex=id;
   if(id&&id>10000&&!o.formDex) o.formDex=id;
   if(AVAIL){
-    const grp={galar:'swsh','isle-of-armor':'swsh','crown-tundra':'swsh',hisui:'pla',
-      paldea:'sv',kitakami:'sv',blueberry:'sv',lumiose:'za','legends-z-a':'za'};
-    const per={}, group={};
-    for(const k in AVAIL){
-      if(k.slice(0,2)!=='d_') continue;
-      const nm=k.slice(2), set=AVAIL[k]; if(!set.size) continue;
-      const yes=inThisDex(o,nm,set); per[k]=yes;
-      const g=grp[nm]; if(g) group[g]=(group[g]||false)||yes;
-    }
-    Object.assign(o,per);
-    for(const g in group) o[g]=group[g];
-    // fall back to the grouped sets when per-dex data isn't loaded
-    for(const k of SWITCH_KEYS) if(!(k in group)&&AVAIL[k]&&AVAIL[k].size) o[k]=keys.some(x=>AVAIL[k].has(x));
+    const found={};
+    for(const k in AVAIL){ if(k.slice(0,2)!=='d_'||!AVAIL[k].size) continue;
+      const nm=k.slice(2), yes=inThisDex(o,nm,AVAIL[k]), g=DEXGAME[nm]||'x_'+nm; found[g]=found[g]||yes; }
+    /* Z-A was filled in by hand, form by form. Its Pokédexes only name species, so they can
+       add to that but never take away, and say nothing about regional forms. */
+    if(found.za&&!formRegion(o.species)) o.za=true;
+    for(const g of ['swsh','pla','sv',...EXTRA.map(x=>'x_'+x.name)]) if(g in found) o[g]=found[g]||!!(FROMHOME[g]&&FROMHOME[g].has(slug(o.species)));
   }
   if(o.avManual) for(const k in o.avManual) o[k]=o.avManual[k];
-  o.mega=keys.some(k=>MEGA.has(k));
-  o.gmax=keys.some(k=>GMAXS.has(k));
+  const own=slug(o.species);              // by exact form: an Alolan Raichu can't use a Raichunite
+  o.mega=MEGA.has(own);
+  o.gmax=GMAXS.has(own);
   o.resolved=!!id;
   o.dexWarn=(id&&id<=1400&&o.dex&&o.dex!==id)?id:0;
 }
@@ -2889,14 +2922,15 @@ function applyCached(){
 }
 async function enrich(manual){
   setLive('busy',manual?'Refreshing…':'Syncing');
-  try{ if(!Object.keys(idBySlug).length){
+  try{ if(manual||!Object.keys(idBySlug).length){ const ids={};
       const[sp,fm]=await Promise.all([j(API+'pokemon-species?limit=1200'),j(API+'pokemon?limit=1600')]);
-      sp.results.forEach(s=>idBySlug[s.name]=+s.url.split('/').filter(Boolean).pop());
+      sp.results.forEach(s=>ids[s.name]=+s.url.split('/').filter(Boolean).pop());
       fm.results.forEach(f=>{const id=+f.url.split('/').filter(Boolean).pop();
-        if(!(f.name in idBySlug)&&id<=20000)idBySlug[f.name]=id;});}
+        if(!(f.name in ids)&&id<=20000)ids[f.name]=id;});
+      idBySlug=ids;}
   }catch(e){ LIVE=false;
     if(!applyCached()) setLive('warn','No network · sheet values only');
-    render(); return; }
+    render(); if(manual) toast('No connection \u2014 nothing was changed'); return; }
   /* discover every Pokédex PokéAPI knows about; anything that wasn't here last
      time is a game released since, so it becomes its own availability column */
   let allDex=[];
@@ -2909,16 +2943,17 @@ async function enrich(manual){
       BASE.dexes=allDex; if(fresh.length){BASE.extra=EXTRA;touchCache();} }
     EXTRA=BASE.extra&&BASE.extra.length?BASE.extra:EXTRA;
   }
-  if(!AVAIL){ AVAIL={swsh:new Set(),pla:new Set(),sv:new Set(),za:new Set()}; let ok=0;
-    EXTRA.forEach(x=>AVAIL['x_'+x.name]=new Set());
-    const extra2=[...new Set(Object.values(RUNDEX))].filter(n=>!DEXES.some(x=>x[0]===n));
-    const jobs=[...DEXES,...EXTRA.map(x=>[x.name,'x_'+x.name]),...extra2.map(n=>[n,null])];
-    await Promise.all(jobs.map(async([n,k])=>{try{const d=await j(API+'pokedex/'+n);
-      const per=AVAIL['d_'+n]=new Set();
-      d.pokemon_entries.forEach(e=>{const s=e.pokemon_species.name;per.add(s);if(k)AVAIL[k].add(s);});
-      ok++;}catch(e){}}));
-    AVAIL._ok=ok; AVAIL._of=jobs.length;
-    if(ok){ AVCACHE=AVAIL; AVAT=new Date().toISOString(); touchCache(); } }
+  /* Fetch the lists this archive hasn't got, or all of them when asked to refresh. One that
+     fails keeps its old copy: a half-finished refresh used to read as "not available" for
+     every Pokémon in the missing half, and was then saved. */
+  const have=dexSets(), known=allDex.length?allDex:BASE.dexes;
+  const want=[...new Set([...DEXES.map(d=>d[0]),...EXTRA.map(x=>x.name),...Object.values(RUNDEX),...Object.values(DEXPARTS).flat()])].filter(n=>known.includes(n));
+  let got=0, missed=0;
+  await Promise.all(want.filter(n=>manual||!have[n]).map(async n=>{ try{
+      const list=(await j(API+'pokedex/'+n)).pokemon_entries.map(e=>e.pokemon_species.name);
+      if(!list.length) throw 0; have[n]=new Set(list); got++; }catch(e){ missed++; } }));
+  if(got){ setAvail(have); if(manual&&!missed) AVAT=new Date().toISOString(); touchCache(); }
+  AVAIL._ok=want.filter(n=>have[n]).length; AVAIL._of=want.length;
   DATA.playthroughs.forEach(p=>p.party.forEach(applyLive)); DATA.pool.forEach(applyLive);
   LIVE=true;
   const un=[...DATA.playthroughs.flatMap(p=>p.party),...DATA.pool].filter(o=>!o.resolved).length;
@@ -2926,7 +2961,8 @@ async function enrich(manual){
   const wrong=[...DATA.playthroughs.flatMap(p=>p.party),...DATA.pool].filter(r=>r.dexWarn);
   if(wrong.length) setLive('warn',`Live · ${wrong.length} dex mismatch${wrong.length===1?'':'es'}`);
   checkNewSpecies(); render();
-  if(manual)toast(`Availability refreshed · ${DATA.pool.filter(inSwitchEra).length} of ${DATA.pool.length} transfer forward`);
+  if(manual)toast(missed?`${missed} of ${want.length} Pokédexes didn't load \u2014 kept the old copies`
+    :`Availability refreshed · ${DATA.pool.filter(r=>SWITCH_KEYS.some(k=>r[k])).length} of ${DATA.pool.length} transfer forward`);
 }
 /* national-dex additions since the last time this archive synced */
 let pendingNew=[];
@@ -2974,9 +3010,9 @@ async function describeSpecies(name){
   if(own){ fill(own); if(own.avManual) o.avManual={...own.avManual}; }
   if(!o.dex||!o.t1) fill(await lookupSpecies(name)||{});
   if(!o.dex) for(const d in DATA.preEvo) for(const [dx,nm] of DATA.preEvo[d]) if(slug(nm)===k) o.dex=dx;
-  const first=ribGens(o)[0], reg=formRegion(o.species);
+  const reg=formRegion(o.species), made=o.dex?(reg?REGION_GEN[reg]:genOfDex(o.dex)):0, first=ribGens(o)[0]||made;
   o.firstGen=first?'Generation '+first:(own&&own.firstGen)||'';
-  o.finalGen=o.dex?'Generation '+(reg?REGION_GEN[reg]:genOfDex(o.dex)):(own&&own.finalGen)||'';
+  o.finalGen=made?'Generation '+made:(own&&own.finalGen)||'';
   return o;
 }
 
@@ -3105,7 +3141,7 @@ function renderParties(){
   }).filter(r=>r.show);
 
   const stats=[['Playthroughs',DATA.playthroughs.length],
-    ['Party members',DATA.playthroughs.reduce((n,p)=>n+p.party.length,0)],
+    ['Party members',DATA.playthroughs.reduce((n,p)=>n+filledIn(p),0)],
     ['Shadow',DATA.playthroughs.flatMap(p=>p.party).filter(m=>m.shadow).length],
     ['Can Mega',DATA.playthroughs.flatMap(p=>p.party).filter(m=>m.mega).length],
     ['Can G-Max',DATA.playthroughs.flatMap(p=>p.party).filter(m=>m.gmax).length]];
@@ -3354,7 +3390,7 @@ async function fetchStats(o){
   const k=statKey(o); if(!k) return null;
   if(DATA.baseStats[k]) return DATA.baseStats[k];
   const order=['hp','attack','defense','special-attack','special-defense','speed'];
-  for(const n of apiKeys(o.species).concat([k])){
+  for(const n of [...(o.formDex?[o.formDex]:[]),...apiKeys(o.species),k]){
     try{
       const p=await j(API+'pokemon/'+n);
       const s=order.map(nm=>{const e=(p.stats||[]).find(x=>x.stat&&x.stat.name===nm);
@@ -3425,7 +3461,7 @@ async function fetchAltForms(o){
   if(DATA.altForms[k]) return DATA.altForms[k];
   if(!o.mega&&!o.gmax) return [];
   const order=['hp','attack','defense','special-attack','special-defense','speed'];
-  for(const key of apiKeys(o.species)){
+  for(const key of [...(o.dex?[o.dex]:[]),...apiKeys(o.species)]){
     try{
       const sp=await j(API+'pokemon-species/'+key);
       const vs=(sp.varieties||[]).map(v=>v.pokemon).filter(p=>p&&WANTED.test(p.name));
@@ -3573,7 +3609,7 @@ function statHTML(m,c){
    each era: Annihilape is Primeape until Gen 9, Togekiss is Togetic until Gen 4.
    Regional variants only exist from the generation that introduced them. */
 const GENBOUND=[[1,151,1],[152,251,2],[252,386,3],[387,493,4],[494,649,5],
-                [650,721,6],[722,809,7],[810,905,8],[906,1025,9]];
+                [650,721,6],[722,809,7],[810,905,8],[906,1025,9],[1026,9999,10]];
 function genOfDex(dx){ for(const[a,b,g]of GENBOUND) if(dx>=a&&dx<=b) return g; return 9; }
 const FORMGEN={'-alola':7,'-galar':8,'-hisui':8,'-paldea':9};
 function regionOf(sp){ const s=slug(sp||''); for(const k in FORMGEN) if(s.endsWith(k)) return k; return null; }
@@ -3648,7 +3684,10 @@ function ribHTML(m){
    Smogon set data is published as static JSON by the @pkmn project. Structure has
    shifted over the years, so walk it tolerantly rather than assuming a shape. */
 const SMO='https://data.pkmn.cc/sets/gen';
-const TIERS=['OU','UU','RU','NU','PU','ZU','NFE','LC','Ubers','AG','Uber','DOU','Monotype','1v1','BSS','Battle Stadium Singles'];
+/* Format names are compared loosely: "OU", "ou" and "Battle Stadium Singles" have all been used. */
+const fmtKey=k=>String(k).toLowerCase().replace(/[^a-z0-9]/g,'');
+const TIERS=['ou','uu','ru','nu','pu','zu','nfe','lc','ubers','uber','ag','monotype','1v1','battlestadiumsingles','bss'];
+const isVGC=f=>/^vgc/.test(f), isDoubles=f=>isVGC(f)||/doubles|^dou$|^bsd$/.test(f);
 const smoCache={};
 async function smogonGen(g){
   if(smoCache[g]!==undefined) return smoCache[g];
@@ -3657,34 +3696,42 @@ async function smogonGen(g){
   catch(e){ smoCache[g]=null; }
   return smoCache[g];
 }
-const smoKeys=n=>{ const s=String(n||'');
-  const reg=regionOf(s), base=s.replace(/^(Alolan|Galarian|Hisuian|Paldean)\s+/i,'');
-  const tag={'-alola':'-Alola','-galar':'-Galar','-hisui':'-Hisui','-paldea':'-Paldea'}[reg];
-  const out=[]; if(tag) out.push(base+tag);
-  out.push(s, base); return [...new Set(out)]; };
-function pickSet(entry,prefer){
+/* Showdown puts the species first: "Heat Rotom" is Rotom-Heat. Turning the words round gets
+   most of them; these it doesn't. There is no falling back to the base species — that filled
+   Paldean Tauros in with the Normal-type's moves. */
+const SMONAMES={paldeantauros:['Tauros-Paldea-Combat'],blazetauros:['Tauros-Paldea-Blaze'],aquatauros:['Tauros-Paldea-Aqua'],
+  plantwormadam:['Wormadam'],oricoriobaile:['Oricorio'],oricoriopompom:['Oricorio-Pom-Pom'],oricoriopau:["Oricorio-Pa'u"],
+  oricoriosensu:['Oricorio-Sensu'],iceridercalyrex:['Calyrex-Ice'],shadowridercalyrex:['Calyrex-Shadow'],
+  eternalflowerfloette:['Floette-Eternal'],lowkeytoxtricity:['Toxtricity-Low-Key','Toxtricity']};
+const smoKeys=n=>{ const s=String(n||'').trim(), w=s.split(/\s+/);
+  const reg={'-alola':'-Alola','-galar':'-Galar','-hisui':'-Hisui','-paldea':'-Paldea'}[regionOf(s)];
+  const out=SMONAMES[_k(s)]||(reg?[w.slice(1).join(' ')+reg]:[s,...(w.length>1?[w[w.length-1]+'-'+w.slice(0,-1).join('-')]:[])]);
+  return [...new Set(out.flatMap(x=>[x,x.replace(/'/g,'\u2019')]))]; };
+/* Best format first. For doubles: the latest VGC rules, then any doubles format, then singles
+   as a last resort. For a playthrough: singles tiers from the top down. */
+function pickSet(entry,doubles){
   if(!entry||typeof entry!=='object') return null;
-  const keys=Object.keys(entry);
-  const pref=prefer?keys.filter(k=>prefer.test(k)):[];
-  const order=prefer?[...pref,...keys]:[...TIERS,...keys];
-  for(const fmt of order){
+  const rank=f=>doubles?(isVGC(f)?0:isDoubles(f)?1:2):+isDoubles(f), tier=f=>{const i=TIERS.indexOf(f); return i<0?TIERS.length:i;};
+  const list=Object.keys(entry).map(k=>[k,fmtKey(k)]).sort(([,a],[,b])=>rank(a)-rank(b)||(isVGC(a)&&isVGC(b)?b.localeCompare(a):0)||tier(a)-tier(b));
+  for(const [fmt,f] of list){
     const block=entry[fmt]; if(!block||typeof block!=='object') continue;
     for(const nm in block){
       const s=block[nm];
-      if(s&&Array.isArray(s.moves)&&s.moves.length) return {set:s,fmt,name:nm};
+      if(s&&Array.isArray(s.moves)&&s.moves.length) return {set:s,fmt,name:nm,doubles:isDoubles(f)};
     }
   }
   return null;
 }
 const firstMove=m=>Array.isArray(m)?(m[0]||''):(m||'');
-const VGCRE=/vgc|doubles|dou|bss|battle\s*stadium/i;
-async function smogonSet(gen,species,prefer){
+const firstOf=x=>Array.isArray(x)?x[0]:x;        // some sets list several spreads
+async function smogonSet(gen,species,doubles){
   const data=await smogonGen(gen); if(!data) return null;
   for(const k of smoKeys(species)){
-    const hit=data[k]; const p=pickSet(hit,prefer);
+    const hit=data[k]; const p=pickSet(hit,doubles);
     if(p) return {moves:p.set.moves.slice(0,4).map(firstMove),
                   item:firstMove(p.set.item), ability:firstMove(p.set.ability),
-                  nature:firstMove(p.set.nature), evs:p.set.evs||null, ivs:p.set.ivs||null,
+                  nature:firstMove(p.set.nature), evs:firstOf(p.set.evs)||null, ivs:firstOf(p.set.ivs)||null,
+                  singles:!!doubles&&!p.doubles,
                   tera:firstMove(p.set.teraType||p.set.teratypes),
                   src:'Smogon gen'+gen+' '+p.fmt+(p.name?' \u00b7 '+p.name:'')};
   }
@@ -4600,9 +4647,9 @@ function vgcSheet(species){
       /* a spread replaces the old one whole: whatever it leaves out is 0 EVs, or 31 IVs */
       if(x.evs)STATS6.forEach((st,i)=>{$('ev'+i).value=+x.evs[st.toLowerCase()]||0;});
       if('ivs' in x)STATS6.forEach((st,i)=>{const n=(x.ivs||{})[st.toLowerCase()];$('vi'+i).value=n==null?31:+n;});
-      sum(); $('vg_src').textContent='Source: '+x.src+' \u2014 review, then Save.'; };
+      sum(); $('vg_src').textContent='Source: '+x.src+(x.singles?' (a singles set: Smogon has no doubles set for it)':'')+' \u2014 review, then Save.'; };
     $('vg_smo').onclick=async()=>{ $('vg_smo').textContent='Looking\u2026';
-      const x=await smogonSet(9,r.species,VGCRE); $('vg_smo').textContent='Fill from Smogon'; put(x); };
+      const x=await smogonSet(9,r.species,true); $('vg_smo').textContent='Fill from Smogon'; put(x); };
     $('vg_ai').onclick=async()=>{ if(!GEM.key){gemSettings();return;}
       $('vg_ai').textContent='Thinking\u2026'; const x=await geminiVGC(r.species);
       $('vg_ai').textContent='Ask Gemini'; put(x); };
@@ -4647,18 +4694,16 @@ async function geminiVGC(species){
 }
 function renderStats(){
   const parties=DATA.playthroughs, members=parties.flatMap(p=>p.party).filter(m=>m.species);
-  const all=[...members,...DATA.pool];
-  const species=new Set(all.map(r=>slug(r.species)));
-  const GEN=[1,2,3,4,5,6,7,8,9];
+  const all=speciesIndex(false);                    // once each: a deployed species also keeps its Pool entry
   /* one pass over the records instead of one pass per type, generation and column */
   const gc={}, tc={}, ac={swsh:0,pla:0,sv:0,za:0};
   for(const r of all){
-    if(r.dex){ const g=genOfDex(r.dex); gc[g]=(gc[g]||0)+1; }
+    const g=r.dex?genOfDex(r.dex):genOf(r); if(g) gc[g]=(gc[g]||0)+1;
     if(r.t1) tc[r.t1]=(tc[r.t1]||0)+1;
     if(r.t2) tc[r.t2]=(tc[r.t2]||0)+1;
     for(const k in ac) if(r[k]) ac[k]++;
   }
-  const genRows=GEN.map(g=>['Gen '+g,gc[g]||0]);
+  const genRows=[1,2,3,4,5,6,7,8,9,10].filter(g=>g<10||gc[g]).map(g=>['Gen '+g,gc[g]||0]);
   const typeRows=Object.keys(DATA.typeColors).map(t=>[t,tc[t]||0,DATA.typeColors[t]])
     .filter(r=>r[1]).sort((a,b)=>b[1]-a[1]);
   const av=[['Sword/Shield','swsh'],['Legends: Arceus','pla'],['Scarlet/Violet','sv'],['Legends Z-A','za']]
@@ -4687,14 +4732,14 @@ function renderStats(){
     <div class="phead"><div><h2>Analytics</h2>
       <p>What the archive adds up to across ${parties.length} playthroughs.</p></div></div>
     <div class="stats">
-      ${stat(species.size,'Distinct species')}${stat(members.length,'Party members')}
+      ${stat(all.length,'Distinct species')}${stat(members.length,'Party members')}
       ${stat(full+'/'+parties.length,'Full teams')}${stat(shadow,'Shadow')}
       ${stat(ribDone+'/'+ribTotal,'Leagues planned')}
     </div>
     <div class="panels">
       <section class="card"><h5 class="sub">By generation</h5>${bars(genRows,all.length)}</section>
       <section class="card"><h5 class="sub">Transfers forward into</h5>${bars(av,all.length,'var(--amber)')}
-        <p class="hint2">Z-A is hand-maintained — no Pok\u00e9dex exists for it online.</p></section>
+        <p class="hint2">Z-A is what you ticked by hand, plus its two Pok\u00e9dexes.</p></section>
     </div>
     <section class="card" style="margin-top:var(--s3)"><h5 class="sub">Type spread \u00b7 ${typeRows.length} types</h5>
       ${bars(typeRows,all.length)}</section>
@@ -4731,7 +4776,7 @@ function renderSettings(){
       <div class="seg" id="ruleSeg">
         ${[['off','Off'],['gen','Generation'],['strict','Pok\u00e9dex']].map(([v,l])=>
           `<button data-rule="${v}" aria-pressed="${addRule===v}">${l}</button>`).join('')}</div>
-      <p class="hint2">Generation blocks a Pok\u00e9mon from a game released before it existed. Pok\u00e9dex also requires it to appear in that game's own dex \u2014 mapped for 42 of your ${DATA.playthroughs.length} runs.</p>
+      <p class="hint2">Generation blocks a Pok\u00e9mon from a game released before it existed. Pok\u00e9dex also requires it to appear in that game's own dex \u2014 checked for the ${DATA.playthroughs.filter(p=>runDexSets(p.game)).length} of your ${DATA.playthroughs.length} runs whose Pok\u00e9dex is loaded.</p>
       <div style="margin-top:14px">
         <label class="switch">Show deployed in the Pool<input type="checkbox" id="depTog2" ${showDeployed?'checked':''}></label>
         <label class="switch">Auto-add newly released species<input type="checkbox" id="autoTog" ${autoAdd?'checked':''}></label>
@@ -4789,7 +4834,7 @@ function renderSettings(){
   $('autoTog').onchange=e=>{autoAdd=e.target.checked;if(autoAdd)checkNewSpecies();};
     $('s_export').onclick=exportJSON; $('s_import').onclick=importJSON;
   if($('s_restore')) $('s_restore').onclick=()=>confirmDlg('Go back to that copy?','It replaces what is here now. What is here now is kept in its place, so you can switch back.','Restore',restoreBackup);
-  $('s_refresh').onclick=()=>{AVAIL=null;idBySlug={};enrich(true);};
+  $('s_refresh').onclick=()=>enrich(true);
   $('s_ai').onclick=gemSettings;
   $('s_stats').onclick=()=>fetchAllStats($('s_stats'));
   $('s_forms').onclick=()=>fetchAllForms($('s_forms'));
@@ -4881,7 +4926,7 @@ $('expandTog').onchange=e=>{expandAll=e.target.checked;openRuns.clear();render()
 $('crtTog').onchange=e=>{ document.body.classList.toggle('nocrt',!e.target.checked);
   if(hasStore) STORE.api.set('archive:crt',e.target.checked?'1':'0').catch(()=>{}); };
 $('aiBtn').onclick=()=>{closePops();gemSettings();};
-$('refreshBtn').onclick=()=>{closePops();AVAIL=null;idBySlug={};enrich(true);};
+$('refreshBtn').onclick=()=>{closePops();enrich(true);};
 $('editBtn').onclick=()=>{EDIT=!EDIT;held=null;
   $('editBtn').setAttribute('aria-pressed',String(EDIT));
   $('editBtn').className='btn'+(EDIT?' on':'');
@@ -4919,10 +4964,8 @@ window.addEventListener('error',ev=>{
 ensureIds(); migrateComp();
 document.body.classList.toggle('smooth',era===0);
 if(DATA.availSeed){                    // Pokedex membership captured 2026-07-30, baked in
-  AVAIL=Object.fromEntries(Object.entries(DATA.availSeed).map(([k,v])=>[k,new Set(v)]));
-  AVAIL._ok=Object.keys(DATA.availSeed).length; AVAIL._of=AVAIL._ok;
-  AVAT=DATA.availSeedAt; AVCACHE=AVAIL;
   if(DATA.baseSeed) BASE=DATA.baseSeed;
+  takeAvail(DATA.availSeed,DATA.availSeedAt);
 }
 (async()=>{
   if(hasStore){ try{ const r=await STORE.api.get('archive:crt');
