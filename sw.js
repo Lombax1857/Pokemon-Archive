@@ -1,13 +1,17 @@
 /* The Archive — offline shell + sprite cache.
-   Bump SHELL_V when index.html changes; old caches are dropped on activate. */
-const BUILD='1ff0014';
+   The saved page renews itself every time the app opens online, so uploading a new index.html
+   is enough. Change BUILD (here and in index.html) when an icon or the manifest changes; old
+   caches are dropped on activate. */
+const BUILD='6c4c7e5';
 const SHELL_V='archive-shell-'+BUILD;
-const MEDIA_V='archive-media-v1';   // sprites never change, so this one persists
-const SHELL=['./','./index.html','./manifest.webmanifest',
+const MEDIA_V='archive-media-v2';   // sprites never change, so this one persists; v1 could hold failed downloads
+const PAGE='./index.html';
+const SHELL=[PAGE,'./manifest.webmanifest',
              './icon-192.png','./icon-512.png','./icon-maskable-512.png','./icon-180.png'];
 
 self.addEventListener('install',e=>{
-  e.waitUntil(caches.open(SHELL_V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));
+  // from the server itself: the browser's own cache can still be holding the previous version
+  e.waitUntil(caches.open(SHELL_V).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',e=>{
   e.waitUntil(caches.keys().then(ks=>Promise.all(
@@ -16,31 +20,38 @@ self.addEventListener('activate',e=>{
 });
 
 const isMedia=u=>/raw\.githubusercontent\.com|i\.imgur\.com|fonts\.gstatic\.com|fonts\.googleapis\.com/.test(u);
-const isLive =u=>/pokeapi\.co|data\.pkmn\.cc|generativelanguage\.googleapis\.com/.test(u);
+const isLive =u=>/pokeapi\.co|data\.pkmn\.cc|generativelanguage\.googleapis\.com|api\.github\.com|gist\.githubusercontent\.com/.test(u);
+const isPage =u=>{const p=new URL(u).pathname, root=new URL('./',self.location).pathname; return p===root||p===root+'index.html';};
+
+/* The newest version whenever there is a connection, and that becomes the offline copy. On a
+   slow connection the saved copy appears after three seconds instead of a blank screen. */
+function page(e){
+  const saved=()=>caches.match(PAGE);
+  const net=fetch(e.request).then(res=>{ if(res.ok){ const copy=res.clone();
+    e.waitUntil(caches.open(SHELL_V).then(c=>c.put(PAGE,copy)).catch(()=>{})); } return res; });
+  e.waitUntil(net.then(()=>{},()=>{}));
+  return Promise.race([
+    net.then(async res=>res.ok?res:(await saved())||res),
+    new Promise(r=>setTimeout(r,3000)).then(saved).then(copy=>copy||net)
+  ]).catch(async()=>(await saved())||Response.error());
+}
+/* What a plain <img> request brings back is "opaque": nobody can tell a picture from an error
+   page, and Chrome books about 8 MB of storage for each one kept. Asked for as a CORS request
+   the status shows, so only good copies are stored, and at their real size. */
+async function media(e){
+  const url=e.request.url, c=await caches.open(MEDIA_V), hit=await c.match(url);
+  if(hit) return hit;
+  let res;
+  try{ res=await fetch(url,{mode:'cors',credentials:'omit'}); }
+  catch(err){ return fetch(e.request); }            // offline, or a host that doesn't allow it
+  if(res.ok) e.waitUntil(c.put(url,res.clone()).catch(()=>{}));
+  return res;
+}
 
 self.addEventListener('fetch',e=>{
-  const req=e.request;
-  if(req.method!=='GET') return;                 // never touch API writes
-  const url=req.url;
-
-  if(isLive(url)) return;                        // always straight to the network
-
-  // navigations: serve the cached shell when offline
-  if(req.mode==='navigate'){
-    e.respondWith(fetch(req).catch(()=>caches.match('./index.html')));
-    return;
-  }
-  // sprites, ball art and fonts never change once fetched
-  if(isMedia(url)){
-    e.respondWith(caches.open(MEDIA_V).then(async c=>{
-      const hit=await c.match(req);
-      if(hit) return hit;
-      try{ const res=await fetch(req);
-           if(res&&(res.ok||res.type==='opaque')) c.put(req,res.clone());
-           return res; }
-      catch(err){ return hit||Response.error(); }
-    }));
-    return;
-  }
-  e.respondWith(caches.match(req).then(hit=>hit||fetch(req)));
+  const req=e.request, url=req.url;
+  if(req.method!=='GET'||isLive(url)) return;       // API traffic always goes straight to the network
+  if(req.mode==='navigate') e.respondWith(isPage(url)?page(e):fetch(req).catch(()=>caches.match(PAGE)));
+  else if(isMedia(url)) e.respondWith(media(e));
+  else e.respondWith(caches.match(req).then(hit=>hit||fetch(req)));
 });
