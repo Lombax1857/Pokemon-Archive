@@ -17,17 +17,18 @@ async function site(){
   s.end=async()=>{ await s.ctx.close(); web.close(); host.close(); fs.rmSync(s.dir,{recursive:true,force:true}); };
   return s; }
 /* how many of a run show their proper shiny art, not a fallback */
-const team=(p,run)=>p.evaluate(async run=>{ document.querySelector(`[data-run="${run}"]`).scrollIntoView(); await new Promise(r=>setTimeout(r,900)); return [...document.querySelectorAll(`[data-run="${run}"] .spr`)].filter(i=>i.naturalWidth>0&&i.src.includes('/shiny/')).length; },run);
+const team=(p,run,want)=>p.evaluate(async([run,want])=>{ document.querySelector(`[data-run="${run}"]`).scrollIntoView(); let n=0;
+  for(let i=0;i<(want?80:10)&&(!want||n!==want);i++){ await new Promise(r=>setTimeout(r,100)); n=[...document.querySelectorAll(`[data-run="${run}"] .spr`)].filter(i=>i.naturalWidth>0&&i.src.includes('/shiny/')).length; } return n; },[run,want]);
 
 test('offline: a sprite that failed once is asked for again',async()=>{
   const s=await site(); s.sprites=429; const p=await s.open(); await p.reload(); assert.equal(await team(p,0),0);
-  s.sprites=200; await p.reload(); assert.equal(await team(p,0),6); await s.end(); });
+  s.sprites=200; await p.reload(); assert.equal(await team(p,0,6),6); await s.end(); });
 
 test('offline: pictures are kept at their real size, and work without a connection',async()=>{
   const s=await site(), p=await s.open(), used=()=>p.evaluate(async()=>(await navigator.storage.estimate()).usage), was=await used(); await p.reload();
   for(let i=0;i<12;i++) assert.equal(await p.evaluate(async i=>{ document.querySelector(`[data-run="${i}"]`).scrollIntoView(); await new Promise(r=>setTimeout(r,150)); return 1; },i),1);
   const kept=await p.evaluate(async()=>(await (await caches.open('archive-media-v2')).keys()).length); assert.ok(kept>40,kept+' pictures kept');
-  assert.ok(await used()-was<5e6,'a few tiny pictures take megabytes'); s.sprites=500; await p.reload(); assert.equal(await team(p,0),6); await s.end(); });
+  assert.ok(await used()-was<5e6,'a few tiny pictures take megabytes'); s.sprites=500; await p.reload(); assert.equal(await team(p,0,6),6); await s.end(); });
 
 test('offline: opens in the newest version seen online, whatever sw.js says',async()=>{
   const s=await site(); let p=await s.open(); s.edit(t=>t.replace(/const BUILD='[^']+'/,"const BUILD='uploaded later'"));
@@ -41,7 +42,7 @@ test('offline: a slow connection shows the saved copy',async()=>{
 test('updates: a new page is noticed, an unchanged one is not',async()=>{
   const s=await site(), p=await s.open(); await p.evaluate(()=>{ const e=document.createElement('style'); e.textContent='/* a browser extension */'; document.head.append(e); show('settings'); $('s_update').click(); });
   await until(()=>p.evaluate(()=>/latest version/.test($('dock').textContent)),'the answer'); s.edit(t=>t.replace('Party add rule','Party rule'));
-  await p.evaluate(()=>$('s_update').click()); await until(()=>p.isVisible('#swUp'),'the reload button',15000); await p.click('#swUp'); await p.waitForLoadState(); await p.waitForSelector('.run'); await p.evaluate(()=>show('settings')); assert.match(await p.textContent('#v-settings'),/Party rule/); await s.end(); });
+  await p.evaluate(()=>$('s_update').click()); await until(()=>p.isVisible('#swUp'),'the reload button',15000); await Promise.all([p.waitForEvent('load'),p.click('#swUp')]); await p.waitForSelector('#v-settings .card'); assert.match(await p.textContent('#v-settings'),/Party rule/); await s.end(); });
 
 test('sprites: white boxes are cut out of Gen 1 and 2 art, cached or not',async()=>{
   const s=await site(), p=await s.open(); const cut=()=>p.evaluate(async()=>{ era=2; render(); for(let i=0;i<60;i++){ await new Promise(r=>setTimeout(r,100)); const n=[...document.querySelectorAll('[data-run="0"] .spr')].filter(i=>i.src.startsWith('data:')).length; if(n) return n; } return 0; });
