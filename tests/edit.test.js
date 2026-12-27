@@ -85,6 +85,15 @@ test('ribbons: "fill all" waits for the answer',async()=>{
   assert.deepEqual(await p.evaluate(()=>[ribRunning,Object.keys(packComp(DATA.comp)).length]),[false,0]); await p.click('#mNo'); await p.waitForTimeout(200); assert.equal(await p.evaluate(()=>ribRunning),false);
   await p.evaluate(()=>$('compFillAll').click()); await p.click('#mOk'); await until(()=>p.evaluate(()=>!ribRunning&&!!compRead('Butterfree').rib),'the fill'); assert.deepEqual(await p.evaluate(()=>Object.keys(compRead('Butterfree').rib)),['5','9']); await c.close(); });
 
+test('ribbons: "replace all" picks better formats and drops moves borrowed from another form',async()=>{
+  const set=(...m)=>({A:{moves:m}}), data={Butterfree:{'1v1':set('Odd'),ou:set('Good')},Tauros:{pu:set('Body Slam','Iron Head')},Arcanine:{uu:set('Flare Blitz')}};
+  const c=await device({route:u=>u.includes('data.pkmn.cc')?{status:200,headers:{...CORS,'content-type':'application/json'},body:JSON.stringify(/gen[89]\.json$/.test(u)?data:{})}:null}), p=await c.open();
+  const r=await p.evaluate(async()=>{ const old=(sp,g,m,src)=>setRib(sp,g,{m,i:'',a:'',src});
+    old('Butterfree',9,['Odd'],'Smogon gen9 1v1 \u00b7 A'); old('Paldean Tauros',9,['Body Slam','Iron Head'],'Smogon gen9 pu \u00b7 A');            // what the old version stored
+    old('Hisuian Arcanine',8,['Flare Blitz','My own pick'],'Smogon gen8 uu \u00b7 A'); old('Hisuian Goodra',8,['Typed'],'manual');          // changed or typed by hand: not ours to remove
+    await fillEveryRibbon(null,true); const m=(sp,g)=>((compRead(sp).rib||{})[g]||{m:null}).m; return [m('Butterfree',9)[0],m('Paldean Tauros',9),m('Hisuian Arcanine',8)[1],m('Hisuian Goodra',8)[0]]; });
+  assert.deepEqual(r,['Good',null,'My own pick','Typed']); await c.close(); });
+
 test('ribbons: a league cleared and typed in again is saved',async()=>{
   const c=await device(), p=await c.open(), type=m=>p.evaluate(m=>{ $('rb_m0').value=m; $('rb_save').click(); },m);
   await p.evaluate(()=>ribbonSheet('Butterfree',5)); await type('Gust'); await p.evaluate(()=>$('rb_clear').click()); await p.waitForTimeout(900); await type('Tackle'); assert.equal(await p.inputValue('#rb_m0'),'Tackle');

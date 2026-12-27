@@ -2711,7 +2711,7 @@ function onDark(hex,need=4.5){ let c=rgbOf(hex); const panel=lightness([15,26,40
 /* ================= state ================= */
 /* za was ticked by hand and formDex is authored data, so both must survive a save.
    Only genuinely recomputable fields belong here. */
-const BUILD='2026-12-27.2214.2e07576';
+const BUILD='2026-12-27.2226.6c4c7e5';
 const KEY='archive:v1', DERIVED=['swsh','pla','sv','mega','gmax','resolved','sgen'];
 let EDIT=false, held=null, q='', view='parties', idBySlug={}, AVAIL=null, LIVE=false;
 let openRuns=new Set(), expandAll=true, undoAct=null, saveT=null;
@@ -4267,7 +4267,7 @@ async function fillEveryRibbon(btn,overwrite){
   if(!live.length){
     ribRunning=false; if(btn) btn.textContent=restore;
     toast('Could not reach Smogon — check the connection'); return; }
-  let sets=0, touched=0, noData=0, i=0;
+  let sets=0, touched=0, noData=0, wrong=0, i=0;
   for(const rec of list){
     if(ribStop) break;
     i++;
@@ -4279,7 +4279,7 @@ async function fillEveryRibbon(btn,overwrite){
       const form=formInGen(rec,g); if(!form){noData++;continue;}
       const r=await smogonSet(g,form.name);
       if(r&&r.moves.some(Boolean)){ setRib(rec.species,g,{m:r.moves.slice(0,4),i:r.item,a:r.ability,src:r.src}); sets++; any=true; }
-      else noData++;
+      else{ noData++; if(borrowed(g,rec.species,cur)){ setRib(rec.species,g,null); wrong++; } }
     }
     if(any) touched++;
     if(i%10===0){
@@ -4289,10 +4289,18 @@ async function fillEveryRibbon(btn,overwrite){
   }
   ribRunning=false;
   if(btn) btn.textContent=restore;
-  if(sets){ touch(); render(); }
+  if(sets||wrong){ touch(); render(); }
   toast((ribStop?'Stopped — ':'')+sets+' movesets across '+touched+' species'+
-    (noData?' · '+noData+' leagues had no Smogon data':'')+
+    (noData?' · '+noData+' leagues had no Smogon data':'')+(wrong?' · '+wrong+' that belonged to another form removed':'')+
     (sets?' — review before trusting them':''));
+}
+/* Earlier versions filled a regional form Smogon has no set for with its ordinary form's moves.
+   True only for a plan that is still exactly that. */
+function borrowed(g,sp,plan){
+  const base=String(sp).replace(/^(Alolan|Galarian|Hisuian|Paldean)\s+/i,''); if(base===sp||!plan) return false;
+  const e=smoKeys(base).map(k=>(smoCache[g]||{})[k]).find(Boolean)||{};
+  return Object.entries(e).some(([fmt,sets])=>Object.entries(sets||{}).some(([nm,s])=>s&&Array.isArray(s.moves)&&
+    plan.src==='Smogon gen'+g+' '+fmt+(nm?' \u00b7 '+nm:'')&&String(four(plan.m))===String(four(s.moves.map(firstMove)))));
 }
 function setRib(sp,g,plan){ const c=compOf(sp); c.rib=c.rib||{}; if(plan) c.rib[g]=plan; else delete c.rib[g]; }
 async function fillAllRibbons(uid,btn,overwrite,after){
@@ -4302,17 +4310,17 @@ async function fillAllRibbons(uid,btn,overwrite,after){
   const gens=ribGens(m).filter(g=>overwrite||!has(g));
   if(!gens.length){toast('Every league already has a moveset');return;}
   const restore=btn?btn.textContent:'';
-  let n=0, miss=[];
+  let n=0, wrong=0, miss=[];
   for(let i=0;i<gens.length;i++){
     const g=gens[i];
     if(btn) btn.textContent='Gen '+g+'\u2026 ('+(i+1)+'/'+gens.length+')';
     const form=formInGen(m,g); if(!form){miss.push('G'+g);continue;}
     const r=await smogonSet(g,form.name);
     if(r&&r.moves.some(Boolean)){ setRib(m.species,g,{m:r.moves.slice(0,4),i:r.item,a:r.ability,src:r.src}); n++; }
-    else miss.push('G'+g);
+    else{ miss.push('G'+g); if(borrowed(g,m.species,(compRead(m.species).rib||{})[g])){ setRib(m.species,g,null); wrong++; } }
   }
   if(btn) btn.textContent=restore;
-  if(n){touch();render();}
+  if(n||wrong){touch();render();}
   toast(n?n+' of '+gens.length+' leagues filled'+(miss.length?' \u00b7 nothing for '+miss.join(', '):'')
          +' \u2014 review before trusting them'
         :'Smogon had no sets for '+m.species);
