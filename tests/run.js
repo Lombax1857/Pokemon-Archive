@@ -88,9 +88,10 @@ Object.assign(module.exports,{Cloud,device,serve,copy,until,nick,rename,cloudNic
 
 /* ---- run ---- */
 if(require.main===module) (async()=>{
-  module.children.length; for(const f of fs.readdirSync(__dirname).filter(f=>f.endsWith('.test.js')).sort()) require('./'+f)(module.exports);
+  for(const f of fs.readdirSync(__dirname).filter(f=>f.endsWith('.test.js')).sort()) require('./'+f)(module.exports);
   const want=process.argv.slice(2), list=tests.filter(t=>!want.length||want.some(w=>t.name.includes(w)));
-  browser=await chromium.launch(); site=await serve();
+  /* the second line of defence: a request the stand-ins miss has nowhere to go */
+  browser=await chromium.launch({args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost']}); site=await serve();
   const c=await device(), p=await c.open(); BASE=await p.evaluate(()=>snapshot()); await c.close();
   let failed=0; const queue=list.slice(), t0=Date.now();
   const worker=async()=>{ for(let t;(t=queue.shift());){ const s=Date.now();

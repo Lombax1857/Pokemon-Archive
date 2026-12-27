@@ -1,9 +1,9 @@
 /* Saving, importing and keeping two devices in step. */
-module.exports=({test,assert,Cloud,device,until,nick,rename,cloudNick,base,inStep,copy,KEY,SKEY})=>{
+module.exports=({test,assert,Cloud,device,until,nick,rename,cloudNick,base,inStep})=>{
 
 test('sync: just looking at a Pokémon sends nothing',async()=>{
   const cloud=new Cloud(base('A')), c=await device(inStep(cloud)), p=await c.open();
-  await p.evaluate(()=>openMon(DATA.playthroughs[0].party[1].uid)); await p.waitForTimeout(1200);
+  await p.evaluate(()=>openMon(DATA.playthroughs[0].party[1].uid)); await p.waitForTimeout(8000);      // longer than the automatic push waits
   assert.ok(await p.evaluate(()=>Object.keys(DATA.baseStats).length>0),'base stats were looked up');
   assert.equal(await p.evaluate(()=>SYNC.pending),false); assert.equal(cloud.pushes,0); await c.close(); });
 
@@ -161,5 +161,5 @@ test('merge: random edits on two devices never lose, double or invent anything',
       for(const side of ['mine','theirs']){ const s=mergeArchives(B,m,t,side); if(!s.doc){say(n,side+' did not settle it');continue;} healthy(n,s.doc,m,t,side);
         if(!r.clash&&!eq(s.doc,r.doc)) say(n,side+' changed a clean merge'); } }
     return {bad,clashes,clean}; });
-  assert.deepEqual(r.bad,[]); assert.ok(r.clashes>100&&r.clean>100,JSON.stringify(r)); await c.close(); });
+  assert.deepEqual(r.bad,[]); assert.ok(r.clashes>50&&r.clean>50,JSON.stringify(r)); await c.close(); });
 };

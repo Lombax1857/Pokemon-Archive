@@ -2947,23 +2947,38 @@ async function addNewSpecies(){
   if(!pendingNew.length)return;
   const batch=pendingNew.slice(); const added=[];
   for(const n of batch){
-    const rec={uid:uid(),species:n.species,dex:n.dex,t1:'',t2:'',shadow:false,ub:false,fresh:true};
-    const info=await lookupSpecies(n.species); if(info){rec.t1=info.t1;rec.t2=info.t2;}
+    const rec={...await describeSpecies(n.species),uid:'new'+n.dex,dex:n.dex,shadow:false,ub:false,fresh:true};
     applyLive(rec); DATA.pool.unshift(rec); added.push(rec.uid);
   }
   BASE.maxDex=Math.max(BASE.maxDex,...batch.map(b=>b.dex));
   pendingNew=[]; touch(); render();
   toast(`Added ${added.length} new species to the pool`,()=>{
-    DATA.pool=DATA.pool.filter(p=>!added.includes(p.uid)); BASE.maxDex-=0;});
+    DATA.pool=DATA.pool.filter(p=>!added.includes(p.uid));});
 }
+/* Asked for by number: a species and its default form don't always share a name ("lycanroc"
+   is "lycanroc-midday"), and a form's own number is not its Pokédex number. */
 async function lookupSpecies(name){
-  const keys=apiKeys(name); let hit=null;
-  for(const k of keys){ if(idBySlug[k]!=null){ hit=k; break; } }
-  if(!hit)return null; const id=idBySlug[hit];
-  try{const p=await j(API+'pokemon/'+hit);
+  const key=apiKeys(name).find(k=>idBySlug[k]!=null); if(!key) return null;
+  const id=idBySlug[key], form=id>10000;
+  try{ const p=await j(API+'pokemon/'+id);
     const ts=p.types.map(t=>t.type.name).map(t=>t[0].toUpperCase()+t.slice(1));
-    return{dex:Math.min(id,1400),t1:ts[0]||'',t2:ts[1]||''};}
-  catch(e){return{dex:id<=1400?id:null,t1:'',t2:''};}}
+    return {dex:form?+String(p.species.url).split('/').filter(Boolean).pop():id,formDex:form?id:undefined,t1:ts[0]||'',t2:ts[1]||''}; }
+  catch(e){ return {dex:form?null:id,formDex:form?id:undefined,t1:'',t2:''}; } }
+/* Everything known about a species from its name: the archive's own records first, since they
+   carry the right form, then PokéAPI, then the evolution data, which only has numbers. */
+async function describeSpecies(name){
+  const k=slug(name), own=speciesIndex(true).find(r=>slug(r.species)===k);
+  const o={species:own?own.species:name===name.toLowerCase()?name.replace(/(^|[\s-])\w/g,c=>c.toUpperCase()):name,
+    dex:null,formDex:undefined,t1:'',t2:''};
+  const fill=r=>['dex','formDex','t1','t2'].forEach(f=>{ if(!o[f]&&r[f]) o[f]=r[f]; });
+  if(own){ fill(own); if(own.avManual) o.avManual={...own.avManual}; }
+  if(!o.dex||!o.t1) fill(await lookupSpecies(name)||{});
+  if(!o.dex) for(const d in DATA.preEvo) for(const [dx,nm] of DATA.preEvo[d]) if(slug(nm)===k) o.dex=dx;
+  const first=ribGens(o)[0], reg=formRegion(o.species);
+  o.firstGen=first?'Generation '+first:(own&&own.firstGen)||'';
+  o.finalGen=o.dex?'Generation '+(reg?REGION_GEN[reg]:genOfDex(o.dex)):(own&&own.finalGen)||'';
+  return o;
+}
 
 /* ================= ball colours ================= */
 function sampleBall(url){return new Promise(res=>{const im=new Image();im.crossOrigin='anonymous';
@@ -2983,8 +2998,8 @@ function sampleBall(url){return new Promise(res=>{const im=new Image();im.crossO
     const hx=v=>Math.round(v/best.n).toString(16).padStart(2,'0');
     res('#'+hx(best.r)+hx(best.g)+hx(best.b));}catch(e){res(null)}};im.src=url;});}
 async function deriveBallColours(){
-  await Promise.all(Object.entries(DATA.logos).map(async([g,u])=>{const h=await sampleBall(u);
-    if(h)DATA.gameColors[g]={...(DATA.gameColors[g]||{}),hex:h,src:'ball'};}));
+  await Promise.all(Object.entries(DATA.logos).filter(([g])=>(DATA.gameColors[g]||{}).src!=='manual').map(async([g,u])=>{const h=await sampleBall(u);
+    if(h&&DATA.logos[g]===u)DATA.gameColors[g]={...(DATA.gameColors[g]||{}),hex:h,src:'ball'};}));
   render();}
 
 /* ================= small ui ================= */
@@ -2998,14 +3013,13 @@ function placeInto(idx){
   if(!src){held=null;render();renderDock();return;}
   const slot=firstEmpty(p);
   if(slot<0){toast(p.game+' is full \u2014 all six slots are taken.');return;}
-  const rule=addBlock(p,src.rec);
-  if(rule){held=null;render();renderDock();toast(rule);return;}
-  const blk=ubBlock(p,null,src.rec.species);
-  if(blk){held=null;render();renderDock();toast(blk);return;}
-  const undo=restore([[p.party,p.party.slice()],[src.list,src.list.slice()],[DATA.pool,DATA.pool.slice()]]);
-  const name=src.rec.species;
-  p.party[slot]=toParty(src.rec);
-  if(src.run) src.list[src.i]=blankMon();
+  if(!src.rec.species){held=null;render();renderDock();toast('You were holding an empty slot');return;}
+  const why=src.run===p?null:addBlock(p,src.rec)||ubBlock(p,src.rec.uid,src.rec.species);
+  if(why){held=null;render();renderDock();toast(why);return;}
+  const undo=restore([[p.party,p.party.slice()],[src.list,src.list.slice()]]);
+  const name=src.rec.nick||src.rec.species;
+  if(src.run){ src.list[src.i]=p.party[slot]; p.party[slot]=src.rec; }    // the same Pokémon moves, with all that is recorded about it
+  else p.party[slot]=toParty(src.rec);
   held=null; openRuns.add(p.game); touch(); render(); renderDock();
   toast(name+' added to '+p.game, undo);
 }
@@ -3182,10 +3196,11 @@ function renderPool(){
   $('depTog').onclick=()=>{showDeployed=!showDeployed;renderPool();};
   const an=$('addNew'); if(an)an.onclick=addNewSpecies;
   const ap=$('addPool'); if(ap)ap.onclick=()=>promptDlg('Add to pool','Species name','e.g. Ceruledge',async v=>{
-    const r=await lookupSpecies(v);
-    const rec={uid:uid(),species:v,dex:r?r.dex:null,t1:r?r.t1:'',t2:r?r.t2:'',shadow:false,ub:false};
+    const have=speciesIndex(false).find(x=>slug(x.species)===slug(v));
+    if(have){toast(have.species+' is already in the archive');return;}
+    const rec={uid:uid(),...await describeSpecies(v),shadow:false,ub:false};
     applyLive(rec); DATA.pool.unshift(rec); touch(); render();
-    toast(r?`Added ${v}`:`Added ${v} — no dex match`,()=>{DATA.pool.shift();});});
+    toast(rec.dex?`Added ${rec.species}`:`Added ${rec.species} — no dex match`,()=>{DATA.pool=DATA.pool.filter(x=>x!==rec);});});
   $('nPool').textContent=availCount();
 }
 
@@ -3250,27 +3265,29 @@ const blankMon=()=>({uid:uid(),species:'',dex:null,nick:'',t1:'',t2:'',shadow:fa
   nature:'',up:'',down:'',capture:'',iv:null});
 /* a pool record is a species; a party member is an individual. carry everything
    the species knows, leave the per-individual fields blank and ready to fill. */
+/* What belongs to one particular Pokémon rather than to its species. The Pool keeps one entry
+   per species, so these stay on that entry and come back when it is deployed again. */
+const OWN={nick:'',nature:'',up:'',down:'',capture:'',iv:null,ev:null};
+const ownOf=r=>Object.fromEntries(Object.entries(OWN).map(([k,none])=>[k,r[k]||none]));
 function toParty(src){
   const m={uid:uid(),species:src.species,dex:src.dex,formDex:src.formDex,
     t1:src.t1||'',t2:src.t2||'',shadow:!!src.shadow,
-    firstGen:src.firstGen||'',finalGen:src.finalGen||'',
-    nick:'',nature:'',up:'',down:'',capture:'',iv:null};
+    firstGen:src.firstGen||'',finalGen:src.finalGen||'',...ownOf(src)};
+  if(src.avManual) m.avManual={...src.avManual};      // Z-A, and any availability box ticked by hand
   applyLive(m); return m;
 }
+/* The entry is replaced rather than changed in place, so an undo can put the old one back. */
 function ensureInPool(rec){
   if(!rec||!rec.species)return;
-  const k=slug(rec.species);
-  if(DATA.pool.some(p=>slug(p.species)===k))return;
-  const r={uid:uid(),species:rec.species,dex:rec.dex,formDex:rec.formDex,
-    t1:rec.t1||'',t2:rec.t2||'',shadow:!!rec.shadow,
-    firstGen:rec.firstGen||'',finalGen:rec.finalGen||''};
-  applyLive(r); DATA.pool.push(r);
+  const k=slug(rec.species), i=DATA.pool.findIndex(p=>slug(p.species)===k);
+  const r=i>-1?{...DATA.pool[i],...ownOf(rec)}
+    :{uid:rec.uid,species:rec.species,dex:rec.dex,formDex:rec.formDex,
+      t1:rec.t1||'',t2:rec.t2||'',shadow:!!rec.shadow,
+      firstGen:rec.firstGen||'',finalGen:rec.finalGen||'',...ownOf(rec)};
+  if(rec.avManual) r.avManual={...rec.avManual};
+  applyLive(r); if(i>-1) DATA.pool[i]=r; else DATA.pool.push(r);
 }
 const restore=pairs=>()=>pairs.forEach(([arr,copy])=>{arr.length=0;arr.push(...copy);});
-function normalise(o,intoParty){const c={...o};
-  if(intoParty){c.nick=c.nick||'';c.nature=c.nature||'';c.capture=c.capture||'';delete c.ub;}
-  else{delete c.nick;delete c.nature;delete c.capture;delete c.up;delete c.down;delete c.iv;}
-  return c;}
 function ubBlock(destRun,destUid,incoming){
   if(!destRun||!isRestricted(incoming))return null;
   const clash=restrictedIn(destRun.party,destUid)[0];
@@ -3281,10 +3298,10 @@ function ubBlock(destRun,destUid,incoming){
 function doSwap(dst){
   const src=findRec(held.uid); const label=held.name;
   if(src){
-    const a=ubBlock(dst.run,dst.rec&&dst.rec.uid,src.rec.species);
-    const b=ubBlock(src.run,src.rec&&src.rec.uid,dst.rec&&dst.rec.species);
-    const c=addBlock(dst.run,src.rec)||addBlock(src.run,dst.rec);
-    if(a||b||c){ held=null; render(); renderDock(); toast(a||b||c); return; }
+    const why=src.run&&src.run===dst.run?null          // reordering one party breaks no rule
+      :ubBlock(dst.run,dst.rec.uid,src.rec.species)||ubBlock(src.run,src.rec.uid,dst.rec.species)
+       ||addBlock(dst.run,src.rec)||addBlock(src.run,dst.rec);
+    if(why){ held=null; render(); renderDock(); toast(why); return; }
   }
   held=null;
   if(!src){render();renderDock();return;}
@@ -3317,7 +3334,7 @@ document.addEventListener('keydown',e=>{
     if($('dispPop').classList.contains('on')||$('morePop').classList.contains('on')){closePops();return;}
     if($('modal').classList.contains('on')){$('modal').classList.remove('on');}
     else if(held){held=null;render();renderDock();} else closeSheet(); }
-  if(e.key==='/'&&document.activeElement!==$('q')){e.preventDefault();$('q').focus();}
+  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.closest('input,select,textarea')){e.preventDefault();$('q').focus();}
 });
 function openSheet(title,body,after,actions){
   sheet.innerHTML=`<div class="sheethd"><h3>${esc(title)}</h3>
@@ -3547,7 +3564,7 @@ function statHTML(m,c){
     ${rows}
     <div class="strow sttotal"><span class="slab">Total</span><span class="sbase">${bst==null?'\u2014':bst}</span>
       <span class="sbar"></span><span class="sval">${tot==null?'\u2014':tot}</span></div>
-    <p class="hint2">${b?`IVs ${iv.length?'as recorded':'assumed 31'} \u00b7 EVs ${ev.length&&ev.some(Boolean)?'as recorded':'0'}${n.upName?` \u00b7 ${esc(m.nature||'')}`:''}`
+    <p class="hint2">${b?`IVs ${!iv.length?'assumed 31':iv.some(v=>v==null)?'as recorded, 31 where unknown':'as recorded'} \u00b7 EVs ${ev.length&&ev.some(Boolean)?'as recorded':'0'}${n.upName?` \u00b7 ${esc(m.nature||'')}`:''}`
       :'Loading base stats\u2026'}</p></div>`;
 }
 
@@ -4114,16 +4131,14 @@ async function fillEveryRibbon(btn,overwrite){
   for(const rec of list){
     if(ribStop) break;
     i++;
-    const prof=compOf(rec.species);
     let any=false;
     for(const g of ribGens(rec)){
       if(!live.includes(g)) continue;
-      const cur=prof.rib&&prof.rib[g];
+      const cur=(compRead(rec.species).rib||{})[g];
       if(!overwrite&&cur&&(cur.m||[]).some(Boolean)) continue;
       const form=formInGen(rec,g); if(!form){noData++;continue;}
       const r=await smogonSet(g,form.name);
-      if(r&&r.moves.some(Boolean)){ prof.rib=prof.rib||{};
-        prof.rib[g]={m:r.moves.slice(0,4),i:r.item,a:r.ability,src:r.src}; sets++; any=true; }
+      if(r&&r.moves.some(Boolean)){ setRib(rec.species,g,{m:r.moves.slice(0,4),i:r.item,a:r.ability,src:r.src}); sets++; any=true; }
       else noData++;
     }
     if(any) touched++;
@@ -4139,10 +4154,11 @@ async function fillEveryRibbon(btn,overwrite){
     (noData?' · '+noData+' leagues had no Smogon data':'')+
     (sets?' — review before trusting them':''));
 }
+function setRib(sp,g,plan){ const c=compOf(sp); c.rib=c.rib||{}; if(plan) c.rib[g]=plan; else delete c.rib[g]; }
 async function fillAllRibbons(uid,btn,overwrite,after){
   const f=findRec(uid); const m=f?f.rec:speciesIndex(true).find(r=>slug(r.species)===slug(uid));
-  if(!m)return; const prof=compOf(m.species);
-  const has=g=>prof.rib&&prof.rib[g]&&(prof.rib[g].m||[]).some(Boolean);
+  if(!m)return;
+  const has=g=>(((compRead(m.species).rib||{})[g]||{}).m||[]).some(Boolean);
   const gens=ribGens(m).filter(g=>overwrite||!has(g));
   if(!gens.length){toast('Every league already has a moveset');return;}
   const restore=btn?btn.textContent:'';
@@ -4152,8 +4168,7 @@ async function fillAllRibbons(uid,btn,overwrite,after){
     if(btn) btn.textContent='Gen '+g+'\u2026 ('+(i+1)+'/'+gens.length+')';
     const form=formInGen(m,g); if(!form){miss.push('G'+g);continue;}
     const r=await smogonSet(g,form.name);
-    if(r&&r.moves.some(Boolean)){ prof.rib=prof.rib||{};
-      prof.rib[g]={m:r.moves.slice(0,4),i:r.item,a:r.ability,src:r.src}; n++; }
+    if(r&&r.moves.some(Boolean)){ setRib(m.species,g,{m:r.moves.slice(0,4),i:r.item,a:r.ability,src:r.src}); n++; }
     else miss.push('G'+g);
   }
   if(btn) btn.textContent=restore;
@@ -4165,7 +4180,7 @@ async function fillAllRibbons(uid,btn,overwrite,after){
 }
 function ribbonSheet(uid,gen){
   const f=findRec(uid); const m=f?f.rec:speciesIndex(true).find(r=>slug(r.species)===slug(uid));
-  if(!m)return; const prof=compOf(m.species);
+  if(!m)return; const prof=compRead(m.species);
   const gens=ribGens(m); if(!gens.length)return;
   const g=gen||gens[gens.length-1];
   const form=formInGen(m,g), p=(prof.rib&&prof.rib[g])||{m:['','','',''],i:'',a:''};
@@ -4209,13 +4224,12 @@ function ribbonSheet(uid,gen){
       const r=await geminiSet(g,form.name); $('rb_ai').textContent='Ask Gemini'; put(r); };
     $('ribSeg').onclick=e=>{const b=e.target.closest('[data-g]');if(b)ribbonSheet(uid,+b.dataset.g);};
     $('rb_save').onclick=()=>{
-      prof.rib=prof.rib||{};
       const srcTxt=($('rb_src').textContent||'').replace(/^Source:\s*/,'').replace(/\s*—.*$/,'');
-      prof.rib[g]={m:[0,1,2,3].map(i=>$('rb_m'+i).value.trim()),i:$('rb_i').value.trim(),
+      const plan={m:[0,1,2,3].map(i=>$('rb_m'+i).value.trim()),i:$('rb_i').value.trim(),
                 a:$('rb_a').value.trim(),src:srcTxt||'manual'};
-      if(!prof.rib[g].m.some(Boolean)&&!prof.rib[g].i&&!prof.rib[g].a) delete prof.rib[g];
+      setRib(m.species,g,plan.m.some(Boolean)||plan.i||plan.a?plan:null);
       touch(); render(); toast('Gen '+g+' saved'); ribbonSheet(uid,g);};
-    $('rb_clear').onclick=()=>{ if(prof.rib) delete prof.rib[g]; touch(); render(); toast('Gen '+g+' cleared'); ribbonSheet(uid,g);};
+    $('rb_clear').onclick=()=>{ setRib(m.species,g,null); touch(); render(); toast('Gen '+g+' cleared'); ribbonSheet(uid,g);};
   });
 }
 function evoHTML(m,c){
@@ -4260,7 +4274,7 @@ function openMon(u,force){
       <div class="kv"><span>Nature</span><span>${esc(m.nature||'—')}</span></div>
       ${up?`<div class="kv"><span>Raised</span><span>▲ ${esc(up)}</span></div>`:''}
       ${dn?`<div class="kv"><span>Lowered</span><span>▼ ${esc(dn)}</span></div>`:''}
-      <div class="kv"><span>IVs</span><span>${m.iv?m.iv.join(' / '):'not recorded'}</span></div>
+      <div class="kv"><span>IVs</span><span>${m.iv?m.iv.map(v=>v==null?'?':v).join(' / '):'not recorded'}</span></div>
       <div class="kv"><span>EVs</span><span>${m.ev&&m.ev.some(Boolean)?m.ev.join(' / '):'none'}</span></div></div>
     ${evoHTML(m,c)}
     ${ribHTML(m)}
@@ -4289,7 +4303,7 @@ function openMon(u,force){
     '<button class="btn sm pri" id="shEdit">Edit</button>');
 }
 function editMon(f,m,game,c){
-  const games=Object.keys(DATA.logos).sort();
+  const games=[...new Set([...Object.keys(DATA.logos),...DATA.playthroughs.map(p=>p.game)])].sort();
   const types=Object.keys(DATA.typeColors);
   const GENS=Array.from({length:10},(_,i)=>'Generation '+(i+1));
   const iv=m.iv||[null,null,null,null,null,null];
@@ -4344,7 +4358,7 @@ function editMon(f,m,game,c){
     <div class="sect"><h4>Transfers forward into</h4>
       ${AV.map(([l,k])=>`<label class="switch">${l}
         <input type="checkbox" id="f_av_${k}" ${m[k]?'checked':''}></label>`).join('')}
-      <p class="hint2">The first three refresh from Pokédex data. Anything you set here is kept and won't be overwritten. Legends Z-A has no Pokédex online, so it's manual only.</p>
+      <p class="hint2">These refresh from Pokédex data. A box you change here is kept and won't be overwritten.</p>
     </div>
 
     <div class="actions">
@@ -4354,55 +4368,60 @@ function editMon(f,m,game,c){
 
     $('f_nick').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();$('f_save').click();}});
     const evsum=()=>{const t=IVL.reduce((n,_,i)=>n+(parseInt($('f_ev'+i).value,10)||0),0);
-      const el=$('f_evsum'); el.textContent=t+' / 508'; el.className='evsum'+(t>508?' over':'');};
+      const el=$('f_evsum'); el.textContent=t+' / 510'; el.className='evsum'+(t>510?' over':'');};
     IVL.forEach((_,i)=>$('f_ev'+i).addEventListener('input',evsum)); evsum();
-    $('f_save').onclick=async()=>{
-      const sp=$('f_sp').value.trim();
-      if(sp&&sp!==m.species&&isUB(sp)&&f.run){
-        const clash=ubIn(f.run.party,m.uid)[0];
-        if(clash){toast(f.run.game+' already has '+(clash.nick||clash.species)+' — one per party.');return;}}
-      if(sp&&sp!==m.species&&f.run){
-        const probe={species:sp,dex:null,firstGen:''};
-        const r0=await lookupSpecies(sp); if(r0)probe.dex=r0.dex;
-        if(!probe.dex){ const seen=speciesIndex(true).find(x=>slug(x.species)===slug(sp));
-          if(seen){probe.dex=seen.dex;probe.firstGen=seen.firstGen;} }
-        const blk=addBlock(f.run,probe);
-        if(blk){toast(blk);return;}}
-      if(sp&&sp!==m.species){
-        m.species=sp; m.dex=null; m.formDex=undefined;
-        const r=await lookupSpecies(sp);
-        if(r){ m.dex=r.dex; if(r.t1)m.t1=r.t1; m.t2=r.t2||''; }
-        applyLive(m);
-      }
-      const dx=parseInt($('f_dex').value,10); if(dx>0) m.dex=dx;
-      m.t1=$('f_t1').value; m.t2=$('f_t2').value;
-      m.nick=$('f_nick').value.trim();
-      m.nature=$('f_nat').value;
-      const nt=DATA.natures[m.nature]; if(nt){m.up=nt.up;m.down=nt.down;}
-      m.capture=$('f_cap').value;
-      m.shadow=!!$('f_sh').value;
-      m.firstGen=$('f_fg').value; m.finalGen=$('f_lg').value;
+    /* what the form showed at first, to tell what was changed by hand from what was merely displayed */
+    const form=['f_dex','f_t1','f_t2','f_nat','f_fg','f_lg'], was={}; form.forEach(id=>was[id]=$(id).value);
+    AV.forEach(([,k])=>was[k]=$('f_av_'+k).checked);
+    const apply=$('f_save');
+    apply.onclick=async()=>{
+      const sp=$('f_sp').value.trim(), changed=!!sp&&slug(sp)!==slug(m.species), typed=id=>$(id).value!==was[id];
+      let about=null;
+      if(changed){ apply.textContent='Looking up\u2026'; about=await describeSpecies(sp);
+        if(!apply.isConnected) return;              // another sheet has taken this one's place
+        apply.textContent='Apply'; }
+      const now=findRec(m.uid);                     // looked up again: a second tab may have replaced the lists meanwhile
+      if(!now){toast('This Pok\u00e9mon is no longer here \u2014 close this and open it again');return;}
+      const r=now.rec;
+      if(changed){
+        const why=now.run&&(ubBlock(now.run,r.uid,sp)||addBlock(now.run,about));
+        if(why){toast(why);return;}
+        /* number, typing, form, generations and availability all described the old species */
+        SWITCH_KEYS.forEach(k=>delete r[k]); delete r.avManual; Object.assign(r,about);
+      }else if(sp) r.species=sp;                    // same species, spelt differently
+      if(typed('f_dex')){const dx=parseInt($('f_dex').value,10); r.dex=dx>0?dx:null;}
+      if(typed('f_t1')||typed('f_t2')){r.t1=$('f_t1').value; r.t2=$('f_t2').value;}
+      if(typed('f_fg')) r.firstGen=$('f_fg').value;
+      if(typed('f_lg')) r.finalGen=$('f_lg').value;
+      r.nick=$('f_nick').value.trim();
+      if(typed('f_nat')){const nt=DATA.natures[$('f_nat').value]||{}; r.nature=$('f_nat').value; r.up=nt.up||''; r.down=nt.down||'';}
+      r.capture=$('f_cap').value;
+      r.shadow=!!$('f_sh').value;
       const vals=IVL.map((_,i)=>{const v=$('f_iv'+i).value.trim(); return v===''?null:Math.max(0,Math.min(31,+v));});
-      m.iv=vals.every(v=>v===null)?null:vals.map(v=>v==null?0:v);
+      r.iv=vals.every(v=>v===null)?null:vals;       // a blank stays blank: unknown is not the same as 0
       const evs=IVL.map((_,i)=>Math.max(0,Math.min(252,parseInt($('f_ev'+i).value,10)||0)));
-      m.ev=evs.some(Boolean)?evs:null;
-      const man={}; AV.forEach(([,k])=>{ const on=$('f_av_'+k).checked; m[k]=on; man[k]=on; });
-      m.avManual=man;
-      touch();closeSheet();render();toast('Updated');};
+      r.ev=evs.some(Boolean)?evs:null;
+      const man={...r.avManual}; AV.forEach(([,k])=>{const on=$('f_av_'+k).checked; if(on!==was[k]) man[k]=on;});
+      if(Object.keys(man).length) r.avManual=man;
+      applyLive(r);
+      touch();closeSheet();render();
+      toast(changed&&!r.dex?'Updated \u2014 '+r.species+' wasn\u2019t found, so its number and typing are blank':'Updated');};
 
     $('f_move').onclick=()=>{
-      if(game){ const now=findRec(m.uid); if(!now)return; const cp={...m};
-        if(now.run) now.list[now.i]=blankMon(); else now.list.splice(now.i,1);
-        ensureInPool(m); touch();closeSheet();render();
-        toast('Sent to Pool',()=>{DATA.pool.pop();now.list[now.i]=cp;}); }
-      else { closeSheet(); pick(m.uid); } };
+      if(!game){ closeSheet(); pick(m.uid); return; }
+      const now=findRec(m.uid); if(!now)return;
+      if(!now.rec.species){toast('That slot is already empty');return;}
+      const undo=restore([[now.list,now.list.slice()],[DATA.pool,DATA.pool.slice()]]);
+      ensureInPool(now.rec); now.list[now.i]=blankMon();
+      touch();closeSheet();render();toast('Sent to Pool',undo); };
 
     $('f_del').onclick=()=>confirmDlg((game?'Clear ':'Delete ')+(m.nick||m.species||'this slot')+'?',
       game?'The slot stays, but it will be emptied. You can undo straight after.'
           :'It will be removed from the pool. You can undo straight after.','Confirm',()=>{
-        const now=findRec(m.uid); if(!now)return; const cp={...m},list=now.list,ix=now.i;
-        if(now.run) list[ix]=blankMon(); else list.splice(ix,1);
-        touch();closeSheet();render();toast(game?'Slot cleared':'Deleted',()=>{list[ix]=cp;});});
+        const now=findRec(m.uid); if(!now)return;
+        const undo=restore([[now.list,now.list.slice()]]);
+        if(now.run) now.list[now.i]=blankMon(); else now.list.splice(now.i,1);
+        touch();closeSheet();render();toast(game?'Slot cleared':'Deleted',undo);});
   });
 }
 function runSheet(idx){
@@ -4415,7 +4434,7 @@ function runSheet(idx){
     <label class="fld"><span>Ball image URL</span><input id="r_url" value="${esc(DATA.logos[p.game]||'')}" placeholder="https://…png"></label>
     <label class="fld"><span>Colour</span><input id="r_hex" type="color" value="${cur.hex||'#35d8ec'}"></label>
     <div id="r_prev" class="ballprev"></div>
-    <p class="hint2">The colour is re-sampled from the ball's background when you save — the plate it sits on, not the ball itself.</p>
+    <p class="hint2">Pick a colour and it stays. Leave it alone and it is taken from the ball's background — the plate it sits on, not the ball itself.</p>
     <div class="sect"><h4>Rules</h4>
       <div class="row2">
         <label class="fld"><span>Generation</span><select id="r_gen"><option value="">—</option>
@@ -4431,23 +4450,27 @@ function runSheet(idx){
       ${isNew?'':'<button class="btn danger" id="r_del">Delete playthrough</button>'}</div>`,()=>{
     const prev=()=>{const u=$('r_url').value.trim();
       $('r_prev').innerHTML=u?'<img src="'+esc(u)+'" alt="">':'<span>no ball image yet</span>';};
+    const startHex=$('r_hex').value;
     prev();
     $('r_url').addEventListener('input',prev);
     $('r_ball').onchange=e=>{const v=e.target.value;if(v&&DATA.logos[v]){$('r_url').value=DATA.logos[v];prev();}};
     $('r_save').onclick=async()=>{
       const name=$('r_name').value.trim(); if(!name){toast('Give it a name first');return;}
-      const url=$('r_url').value.trim(), hex=$('r_hex').value;
+      if(DATA.playthroughs.some((x,i)=>i!==idx&&x.game.toLowerCase()===name.toLowerCase())){toast('There is already a run called '+name);return;}
+      const url=$('r_url').value.trim(), hex=$('r_hex').value, picked=hex!==startHex, newArt=url!==(DATA.logos[p.game]||'');
+      const colour=picked?{hex,accent:null,src:'manual'}:cur.hex?cur:{hex,accent:null,src:'derived'};
       if(!isNew&&p.game!==name){DATA.logos[name]=DATA.logos[p.game];DATA.gameColors[name]=DATA.gameColors[p.game];
         DATA.playthroughs.forEach(x=>x.party.forEach(m=>{if(m.capture===p.game)m.capture=name;}));}
-      if(url)DATA.logos[name]=url;
-      DATA.gameColors[name]={hex,accent:null,src:'manual'};
+      if(url)DATA.logos[name]=url; else delete DATA.logos[name];
+      DATA.gameColors[name]=colour;
       DATA.gameMeta=DATA.gameMeta||{};
       DATA.gameMeta[name]={gen:+$('r_gen').value||0,dex:$('r_dex').value.trim()};
       if(!isNew&&p.game!==name) delete DATA.gameMeta[p.game];
-      if(isNew)DATA.playthroughs.push({game:name,party:Array.from({length:PARTY_MAX},blankMon)}); else p.game=name;
-      if(url){const s=await sampleBall(url);if(s)DATA.gameColors[name]={hex:s,accent:null,src:'ball'};}
+      const run=isNew?{game:name,party:Array.from({length:PARTY_MAX},blankMon)}:p;
+      if(isNew)DATA.playthroughs.push(run); else p.game=name;
+      if(url&&newArt&&colour.src!=='manual'){const s=await sampleBall(url);if(s)DATA.gameColors[name]={hex:s,accent:null,src:'ball'};}
       openRuns.add(name); touch();closeSheet();render();
-      toast(isNew?'Playthrough added':'Updated',isNew?()=>DATA.playthroughs.pop():null);};
+      toast(isNew?'Playthrough added':'Updated',isNew?()=>{DATA.playthroughs=DATA.playthroughs.filter(x=>x!==run);}:null);};
     const d=$('r_del'); if(d)d.onclick=()=>confirmDlg('Delete '+p.game+'?',
       `This removes the run and its ${p.party.length} slots.`,'Delete',()=>{
         const cp=DATA.playthroughs[idx]; DATA.playthroughs.splice(idx,1);
@@ -4523,17 +4546,15 @@ function renderComp(){
       +(done?done+' already have a moveset. ':'')
       +'Smogon sets are built for competitive play, so treat them as a starting point. '
       +'Press the button again while it runs to stop.',
-      'Replace all',()=>fillEveryRibbon(cf,true),
-      done?'Only empty':null, done?()=>fillEveryRibbon(cf,false):null);
-    if(!done) fillEveryRibbon(cf,false); };
+      done?'Replace all':'Fill them all',()=>fillEveryRibbon(cf,!!done),
+      done?'Only empty':null, done?()=>fillEveryRibbon(cf,false):null); };
   $('v-comp').querySelectorAll('.compcard').forEach(b=>b.onclick=()=>
     compMode==='rib'?ribbonSheet(b.dataset.sp):vgcSheet(b.dataset.sp));
 }
 const evTotal=()=>STATS6.reduce((n,_,i)=>n+(parseInt($('ev'+i).value,10)||0),0);
 function vgcSheet(species){
   const r=speciesIndex(true).find(x=>slug(x.species)===slug(species)); if(!r)return;
-  const prof=compOf(r.species);
-  const v=prof.vgc||{m:['','','',''],a:'',i:'',tera:'',nat:'',ev:[0,0,0,0,0,0],
+  const v=compRead(r.species).vgc||{m:['','','',''],a:'',i:'',tera:'',nat:'',ev:[0,0,0,0,0,0],
                      iv:[31,31,31,31,31,31],reg:'',notes:''};
   const c=tcol(r.t1)||'#35d8ec';
   const moves=[0,1,2,3].map(i=>'<label class="fld"><span>Move '+(i+1)+'</span>'
@@ -4568,7 +4589,7 @@ function vgcSheet(species){
     +'<button class="btn danger" id="vg_clear">Clear</button></div>',
   ()=>{
     const sum=()=>{const t=evTotal(),el=$('evsum');
-      el.textContent=t+' / 508'; el.className='evsum'+(t>508?' over':'');};
+      el.textContent=t+' / 510'; el.className='evsum'+(t>510?' over':'');};
     STATS6.forEach((_,i)=>$('ev'+i).addEventListener('input',sum)); sum();
     const put=x=>{ if(!x||x.error){toast(x&&x.error?x.error:'Nothing found for '+r.species);return;}
       [0,1,2,3].forEach(i=>$('vg_m'+i).value=x.moves[i]||'');
@@ -4576,8 +4597,9 @@ function vgcSheet(species){
       if(x.item)$('vg_i').value=x.item;
       if(x.nature)$('vg_nat').value=x.nature;
       if(x.tera)$('vg_tera').value=x.tera;
-      if(x.evs)STATS6.forEach((st,i)=>{const k=st.toLowerCase();
-        if(x.evs[k]!=null)$('ev'+i).value=x.evs[k];});
+      /* a spread replaces the old one whole: whatever it leaves out is 0 EVs, or 31 IVs */
+      if(x.evs)STATS6.forEach((st,i)=>{$('ev'+i).value=+x.evs[st.toLowerCase()]||0;});
+      if('ivs' in x)STATS6.forEach((st,i)=>{const n=(x.ivs||{})[st.toLowerCase()];$('vi'+i).value=n==null?31:+n;});
       sum(); $('vg_src').textContent='Source: '+x.src+' \u2014 review, then Save.'; };
     $('vg_smo').onclick=async()=>{ $('vg_smo').textContent='Looking\u2026';
       const x=await smogonSet(9,r.species,VGCRE); $('vg_smo').textContent='Fill from Smogon'; put(x); };
@@ -4585,15 +4607,16 @@ function vgcSheet(species){
       $('vg_ai').textContent='Thinking\u2026'; const x=await geminiVGC(r.species);
       $('vg_ai').textContent='Ask Gemini'; put(x); };
     $('vg_save').onclick=()=>{
-      if(evTotal()>508){toast('EV total is over 508 \u2014 trim it first');return;}
+      const evs=STATS6.map((_,i)=>Math.max(0,Math.min(252,parseInt($('ev'+i).value,10)||0)));
+      if(evs.reduce((a,b)=>a+b,0)>510){toast('EVs add up to more than 510 \u2014 trim them first');return;}
       const st=($('vg_src').textContent||'').replace(/^Source:\s*/,'').replace(/\s*\u2014.*$/,'');
-      prof.vgc={m:[0,1,2,3].map(i=>$('vg_m'+i).value.trim()),a:$('vg_a').value.trim(),
+      compOf(r.species).vgc={m:[0,1,2,3].map(i=>$('vg_m'+i).value.trim()),a:$('vg_a').value.trim(),
         i:$('vg_i').value.trim(),tera:$('vg_tera').value,nat:$('vg_nat').value,
-        ev:STATS6.map((_,i)=>parseInt($('ev'+i).value,10)||0),
+        ev:evs,
         iv:STATS6.map((_,i)=>Math.min(31,Math.max(0,parseInt($('vi'+i).value,10)||0))),
         reg:$('vg_reg').value.trim(),notes:$('vg_notes').value.trim(),src:st||'manual'};
       touch();closeSheet();render();toast('VGC set saved');};
-    $('vg_clear').onclick=()=>{delete prof.vgc;touch();closeSheet();render();toast('VGC set cleared');};
+    $('vg_clear').onclick=()=>{delete compOf(r.species).vgc;touch();closeSheet();render();toast('VGC set cleared');};
   });
 }
 async function geminiVGC(species){
