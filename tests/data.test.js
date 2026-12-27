@@ -18,7 +18,7 @@ const LISTS={'lumiose-city':['swellow','raticate','rotom'],hyperspace:['fearow']
 test('data: lists the archive lacks are fetched once, and only add to the Z-A ticks',async()=>{
   const log=[], c=await device({dexes:LISTS,log}); let p=await c.open(); const za=()=>p.evaluate(()=>Object.fromEntries(speciesIndex(false).map(r=>[r.species,!!r.za]))), was=Object.fromEntries([...DATA.playthroughs.flatMap(p=>p.party),...DATA.pool].map(r=>[r.species,!!r.za]));
   await online(p); const now=await za(); for(const s in was) if(was[s]) assert.ok(now[s],s+' lost its Z-A tick'); assert.ok(now.Swellow&&now.Fearow&&now['Heat Rotom']); assert.equal(now['Alolan Raticate'],was['Alolan Raticate'],'a species list says nothing about regional forms');
-  assert.deepEqual(log.filter(u=>/^pokedex\/[a-z]/.test(u)).sort(),Object.keys(LISTS).map(n=>'pokedex/'+n).sort()); await p.waitForTimeout(500); log.length=0;
+  assert.deepEqual(log.filter(u=>/^pokedex\/[a-z]/.test(u)).sort(),Object.keys(LISTS).map(n=>'pokedex/'+n).sort()); await until(()=>p.evaluate(()=>$('saveTxt').textContent==='Saved'),'the lists to be saved'); log.length=0;
   p=await c.open(); await online(p); assert.deepEqual(log.filter(u=>/^pokedex\/[a-z]/.test(u)),[]); await c.close(); });
 
 test('data: a refresh that half fails keeps the old lists',async()=>{

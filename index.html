@@ -2709,9 +2709,9 @@ function onDark(hex,need=4.5){ let c=rgbOf(hex); const panel=lightness([15,26,40
   return '#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');}
 
 /* ================= state ================= */
-/* za has no online Pokedex to re-derive from, and formDex is authored data — both
-   must survive a save. Only genuinely recomputable fields belong here. */
-const BUILD='2026-12-27.2209.2a0e536';
+/* za was ticked by hand and formDex is authored data, so both must survive a save.
+   Only genuinely recomputable fields belong here. */
+const BUILD='2026-12-27.2214.2e07576';
 const KEY='archive:v1', DERIVED=['swsh','pla','sv','mega','gmax','resolved','sgen'];
 let EDIT=false, held=null, q='', view='parties', idBySlug={}, AVAIL=null, LIVE=false;
 let openRuns=new Set(), expandAll=true, undoAct=null, saveT=null;
@@ -2851,6 +2851,7 @@ async function load(){ if(!hasStore){setSave('','Export only');return false;}
    page. Nothing is replaced until the shape checks out, and each field is forced to its own
    type, so a damaged or hostile file can neither half-load nor run code. */
 const isObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+const listOf=v=>Array.isArray(v)?v:[];
 const asText=v=>v==null?'':String(v);
 const asNum=v=>{const n=v===''||v==null?NaN:+v; return Number.isFinite(n)?n:null;};
 const six=a=>Array.isArray(a)?Array.from({length:6},(_,i)=>asNum(a[i])):null;
@@ -2884,8 +2885,8 @@ function adopt(s){ const d=cleanDoc(checkArchive(s));
   DATA.playthroughs=d.playthroughs; DATA.pool=d.pool;
   if(s.gameColors)DATA.gameColors=d.gameColors; if(s.logos)DATA.logos=d.logos;
   if(isObj(s.base))BASE={maxDex:Math.max(BASE.maxDex||0,asNum(s.base.maxDex)||0),
-    dexes:[...new Set([...BASE.dexes||[],...(s.base.dexes||[]).map(asText)])],
-    extra:[...BASE.extra||[],...(s.base.extra||[]).filter(isObj).map(x=>({name:asText(x.name),label:asText(x.label)}))]
+    dexes:[...new Set([...BASE.dexes||[],...listOf(s.base.dexes).map(asText)])],
+    extra:[...BASE.extra||[],...listOf(s.base.extra).filter(isObj).map(x=>({name:asText(x.name),label:asText(x.label)}))]
       .filter((x,i,a)=>x.name&&!DEXGAME[x.name]&&a.findIndex(y=>y.name===x.name)===i)};
   if(s.comp)DATA.comp=d.comp;
   if(s.gameMeta)DATA.gameMeta=d.gameMeta;
@@ -2918,7 +2919,7 @@ function importJSON(){const i=document.createElement('input');i.type='file';i.ac
     catch(e){toast('That file isn\u2019t an archive \u2014 nothing was changed');return;}
     const when=Date.parse(s.saved)?', saved '+new Date(s.saved).toLocaleString():'';
     confirmDlg('Replace this archive?',f.name+' holds '+s.playthroughs.length+' playthroughs and '+(s.pool||[]).length+
-      ' Pool entries'+when+'. It replaces everything here. Today\u2019s copy is kept, and Settings can bring it back.','Replace',()=>{
+      ' Pool entries'+when+'. It replaces everything here. What is here now is kept, and Settings can bring it back.','Replace',()=>{
         const old=keepBackup(); useCopy(s); enrich(); toast('Imported',()=>useCopy(old)); });};
   i.click();}
 
@@ -3002,7 +3003,8 @@ async function enrich(manual){
   await Promise.all(want.filter(n=>manual||!have[n]).map(async n=>{ try{
       const list=(await j(API+'pokedex/'+n)).pokemon_entries.map(e=>e.pokemon_species.name);
       if(!list.length) throw 0; have[n]=new Set(list); got++; }catch(e){ missed++; } }));
-  if(got){ setAvail(have); if(manual&&!missed) AVAT=new Date().toISOString(); touchCache(); }
+  if(got||!AVAIL) setAvail(have);
+  if(got){ if(manual&&!missed) AVAT=new Date().toISOString(); touchCache(); }
   AVAIL._ok=want.filter(n=>have[n]).length; AVAIL._of=want.length;
   DATA.playthroughs.forEach(p=>p.party.forEach(applyLive)); DATA.pool.forEach(applyLive);
   LIVE=true;
@@ -5087,7 +5089,9 @@ window.addEventListener('error',ev=>{
 });
 /* Closing a sheet can step back through the history, and the browser would put back the scroll
    position it had noted there, even if the page has been redrawn since. */
-try{ history.scrollRestoration='manual'; }catch(e){}
+try{ history.scrollRestoration='manual';
+  if(history.state&&history.state.overlay) history.replaceState(null,'');      // reloaded with a sheet open
+}catch(e){}
 ensureIds(); migrateComp();
 document.body.classList.toggle('smooth',era===0);
 if(DATA.availSeed){                    // Pokedex membership captured 2026-07-30, baked in

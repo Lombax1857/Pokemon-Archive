@@ -120,7 +120,10 @@ test('import: asks first, then can be undone or restored',async()=>{
 test('import: junk changes nothing',async()=>{
   const c=await device({archive:base()}), p=await c.open();
   for(const junk of ['not json','[]','{"playthroughs":[{"game":"x"}]}','{"playthroughs":[],"pool":{}}']){ await importFile(p,junk); assert.match(await p.textContent('#dock'),/nothing was changed/); }
-  assert.deepEqual(await p.evaluate(()=>[DATA.playthroughs.length,DATA.pool.length]),[48,291]); await c.close(); });
+  assert.deepEqual(await p.evaluate(()=>[DATA.playthroughs.length,DATA.pool.length]),[48,291]);
+  /* a sound archive with nonsense in its look-ups goes in whole, not halfway */
+  await importFile(p,JSON.stringify(base('C',d=>{ d.playthroughs[0].party[0].nick='IMPORTED'; Object.assign(d,{base:{dexes:'abc',extra:5,maxDex:'x'},avail:[1],comp:'x',baseStats:7,altForms:{a:1},logos:[],gameMeta:null}); }))); await p.click('#mOk');
+  assert.equal(await p.evaluate(()=>DATA.playthroughs[0].party[0].nick),'IMPORTED'); await p.waitForTimeout(400); assert.deepEqual(p.errors,[]); assert.match(await p.textContent('#saveTxt'),/Saved/); await c.close(); });
 
 test('import: a hostile file cannot run code',async()=>{
   const c=await device({archive:base(),sync:{auto:false,pending:false},cloud:new Cloud(base('A'))}), p=await c.open(), x='"><img src=x onerror="window.__ran=1">';

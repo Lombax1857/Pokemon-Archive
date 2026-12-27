@@ -65,6 +65,10 @@ test('back: closing things by hand leaves no extra steps, however fast',async()=
   await p.waitForTimeout(500); assert.ok(p.url().startsWith('http'),'still in the app'); assert.equal(await p.evaluate(()=>!!(history.state&&history.state.overlay)),false);
   await openFirst(p); await p.click('#shClose'); await p.waitForTimeout(300); await p.evaluate(()=>history.back()); await until(()=>p.url()==='about:blank','one step to be enough'); await c.close(); });
 
+test('back: a reload with a sheet open leaves nothing behind',async()=>{
+  const c=await device(), p=await c.open(); await openFirst(p); await p.reload(); await p.waitForSelector('.run'); await p.waitForTimeout(400); await p.evaluate(()=>{window.SAME=1;});
+  await openFirst(p); await p.click('#shClose'); await p.waitForTimeout(500); assert.equal(await p.evaluate(()=>window.SAME),1,'closing it reloaded the app'); await openFirst(p); await p.evaluate(()=>history.back()); await until(async()=>!await on(p,'sheet'),'Back to close it'); assert.equal(await p.evaluate(()=>window.SAME),1); await c.close(); });
+
 test('shortcuts: the home-screen links open their own page, and a reload stays there',async()=>{
   const c=await device(); for(const v of ['pool','comp','stats']){ const p=await c.open('#'+v); assert.equal(await p.evaluate(()=>view),v); await p.close(); }
   const p=await c.open(); await p.click('[data-v="settings"]'); await p.reload(); await p.waitForSelector('#v-settings .card'); await p.evaluate(()=>{location.hash='#pool';}); await until(()=>p.evaluate(()=>view==='pool'),'the link to work while open'); await c.close(); });
