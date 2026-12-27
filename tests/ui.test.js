@@ -24,9 +24,35 @@ test('phone: nothing sits under the clock or the home bar',async()=>{
   const r=await p.evaluate(()=>{ const b=s=>document.querySelector(s).getBoundingClientRect(); return {search:b('#q').top,dock:b('#dock').bottom,nav:b('#rail').top}; }); assert.ok(r.search>=59,'search at '+r.search); assert.ok(r.dock<=r.nav,'message at '+r.dock+', menu at '+r.nav); await c.close(); });
 
 test('layout: run headers stop below the search bar, not under it',async()=>{
-  for(const viewport of [PHONE,{width:1280,height:900}]){ const c=await device({viewport}), p=await c.open(); await p.evaluate(()=>window.scrollTo(0,400)); await p.waitForTimeout(200);
-    const r=await p.evaluate(()=>{ const bar=document.querySelector('.topbar').getBoundingClientRect().bottom; return [bar,Math.min(...[...document.querySelectorAll('.run.open')].filter(e=>e.getBoundingClientRect().top<bar&&e.getBoundingClientRect().bottom>bar+80).map(e=>e.querySelector('.runhd').getBoundingClientRect().top))]; });
-    assert.ok(Math.abs(r[0]-r[1])<=1.5,'bar ends at '+r[0]+', header starts at '+r[1]); await c.close(); } });
+  for(const viewport of [PHONE,{width:1280,height:900}]){ const c=await device({viewport}), p=await c.open(); let r; await until(async()=>{ r=await p.evaluate(async()=>{ const run=document.querySelector('[data-run="1"]'); window.scrollTo(0,window.scrollY+run.getBoundingClientRect().top+40);      // the run's top edge goes just past the top of the screen
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); return [document.querySelector('.topbar').getBoundingClientRect().bottom,run.querySelector('.runhd').getBoundingClientRect().top]; }); return Math.abs(r[0]-r[1])<=1.5; },'the header to line up with the bar',4000).catch(e=>{ throw new Error(e.message+': bar ends at '+r[0]+', header starts at '+r[1]); }); await c.close(); } });
+
+test('sheets: a late answer does not reopen, replace or overwrite anything',async()=>{
+  let go; const slow=new Promise(r=>go=r), c=await device({slow}), p=await c.open(); await openFirst(p); await p.click('#shClose');          // closed while its stats are on the way
+  const p2=await c.open(); await openFirst(p2); await p2.click('#shEdit'); await p2.fill('#f_nick','HALF TYPED'); go(); await until(()=>p2.evaluate(()=>Object.keys(DATA.baseStats).length>0),'the late stats'); await p2.waitForTimeout(300);
+  assert.equal(await on(p,'sheet'),false); assert.equal(await p2.inputValue('#f_nick'),'HALF TYPED');
+  await p2.evaluate(async()=>{ let give; smoCache[5]=smoCache[6]=undefined; const real=smogonGen; smogonGen=()=>new Promise(r=>give=()=>r({Butterfree:{ou:{A:{moves:['Late']}}}})); ribbonSheet('Butterfree',5); const job=$('rb_smo').onclick(); ribbonSheet('Butterfree',6); give(); await job; smogonGen=real; });
+  assert.equal(await p2.inputValue('#rb_m0'),'','Gen 5\'s answer must not land in Gen 6'); await c.close(); });
+
+test('sheets: stats fill in where you are, and are there next time',async()=>{
+  let go; const slow=new Promise(r=>go=r), c=await device({slow}), p=await c.open(); await openFirst(p); await p.evaluate(()=>{sheet.scrollTop=200;}); go(); await until(()=>p.evaluate(()=>/301|480/.test(sheet.textContent)),'the stats'); assert.equal(await p.evaluate(()=>sheet.scrollTop),200); await c.close(); });
+
+test('layout: the page stays where it was, and a reload starts at the top',async()=>{
+  for(const viewport of [PHONE,{width:1280,height:800}]){ const c=await device({viewport}), p=await c.open();
+    /* scroll by hand, then note the first card on screen and where it sits */
+    const down=async n=>{ await p.mouse.move(viewport.width/2,viewport.height/2); for(let i=0;i<n;i++){ await p.mouse.wheel(0,400); await p.waitForTimeout(16); } await p.waitForTimeout(400); };
+    const mark=sel=>p.evaluate(sel=>{ const e=[...document.querySelectorAll(sel)].find(e=>e.getBoundingClientRect().top>70); e.dataset.uid&&(window.MARK=e.dataset.uid); return Math.round(e.getBoundingClientRect().top); },sel);
+    const now=()=>p.evaluate(()=>Math.round(document.querySelector(`.page:not([hidden]) .slot[data-uid="${MARK}"]`).getBoundingClientRect().top));
+    const same=async(was,what)=>{ await p.waitForTimeout(600); const n=await now(); assert.ok(Math.abs(n-was)<=3,what+' at '+viewport.width+'px: card moved from '+was+' to '+n); };
+    await down(viewport.width<500?30:12); const at=await mark('#v-parties .slot'); assert.ok(await p.evaluate(()=>scrollY>2000));
+    await p.evaluate(()=>{ openMon(MARK,true); $('f_nick').value='Moved?'; return $('f_save').onclick(); }); await same(at,'after saving');
+    await p.evaluate(()=>openMon(MARK)); await p.waitForTimeout(300); await p.evaluate(()=>history.back()); await same(at,'after Back'); await p.click('#editBtn'); await same(at,'after Edit');
+    await p.evaluate(()=>show('pool')); await down(12); const card=await mark('#v-pool .slot'); await p.evaluate(()=>render()); await same(card,'in the Pool');
+    for(let i=0;i<2;i++){ await p.reload(); await p.waitForSelector('#v-pool .slot'); await p.waitForTimeout(700); assert.equal(await p.evaluate(()=>scrollY),0); } await c.close(); } });
+
+test('layout: the opening effect plays on screen',async()=>{
+  const c=await device({viewport:PHONE}), p=await c.open(); await p.reload({waitUntil:'commit'}); await p.waitForSelector('.run');
+  const far=await p.evaluate(async()=>{ let far=0; for(const t0=performance.now();performance.now()-t0<900;await new Promise(r=>requestAnimationFrame(r))) far=Math.max(far,document.querySelector('.run').getBoundingClientRect().top); return far; }); assert.ok(far<PHONE.height,'the first run was drawn '+Math.round(far)+'px down'); await c.close(); });
 
 test('back: closes the dialog, then the sheet, then leaves',async()=>{
   const c=await device(), p=await c.open(); await openFirst(p); await p.click('#shEdit'); await p.click('#f_del'); assert.deepEqual([await on(p,'modal'),await on(p,'sheet')],[true,true]);
@@ -55,8 +81,8 @@ test('keyboard: runs fold, Pokémon swap, and focus stays put',async()=>{
 test('keyboard: focus enters a sheet, cannot leave it, and returns to the card',async()=>{
   const c=await device(), p=await c.open(), uid=await p.evaluate(()=>DATA.playthroughs[0].party[2].uid); await p.focus(`.slot[data-uid="${uid}"]`); await p.keyboard.press('Enter'); await until(()=>on(p,'sheet'),'the sheet');
   for(let i=0;i<25;i++){ await p.keyboard.press('Tab'); assert.ok(await p.evaluate(()=>!document.activeElement.closest('.app')),'focus went behind the sheet'); }
-  await p.keyboard.press('Escape'); await until(()=>p.evaluate(uid=>document.activeElement.dataset.uid===uid,uid),'focus to return'); await p.waitForTimeout(400);
-  assert.equal(await p.evaluate(()=>{ const b=sheet.querySelector('button'); b.focus(); return document.activeElement===b; }),false,'a closed sheet cannot be focused'); await c.close(); });
+  await p.keyboard.press('Escape'); await until(()=>p.evaluate(uid=>document.activeElement.dataset.uid===uid,uid),'focus to return'); 
+  await until(()=>p.evaluate(()=>{ const b=sheet.querySelector('button'); b.focus(); return document.activeElement!==b; }),'the closed sheet to be out of reach'); await c.close(); });
 
 test('text: names and type chips are readable whatever their colour',async()=>{
   const c=await device({offline:true}), p=await c.open(); const bad=await p.evaluate(()=>{ const ratio=(a,b)=>{const [x,y]=[a,b].map(h=>lightness(rgbOf(h))+.05).sort((m,n)=>n-m);return x/y;};

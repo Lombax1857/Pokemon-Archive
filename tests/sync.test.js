@@ -92,7 +92,12 @@ test('sync: a damaged cloud copy is never taken, and can be replaced',async()=>{
   await p.evaluate(()=>syncPush()); await p.click('#mOk'); await until(()=>cloud.pushes===1,'the replacement'); assert.equal(cloud.doc.playthroughs.length,48); await c.close(); });
 
 test('save: an edit survives the app being closed straight away',async()=>{
-  const c=await device(); let p=await c.open(); await rename(p,'QUICK'); await p.close(); p=await c.open(); assert.equal(await nick(p),'QUICK'); await c.close(); });
+  const c=await device(); let p=await c.open(); await rename(p,'QUICK'); await p.close(); p=await c.open(); assert.equal(await nick(p),'QUICK');
+  await p.evaluate(()=>{ flush=()=>{}; }); await rename(p,'KILLED'); await p.waitForTimeout(150); await p.close(); p=await c.open(); assert.equal(await nick(p),'KILLED','no goodbye from the browser, as when a phone kills the app'); await c.close(); });
+
+test('save: a stream of look-ups neither delays nor floods it',async()=>{
+  const c=await device(), p=await c.open(); const r=await p.evaluate(async()=>{ let n=0; const set=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(k.endsWith('archive:v1')) n++; return set.call(this,k,v); };
+    for(let i=0;i<60;i++){ touchCache(); if(i===10) touch(); await new Promise(r=>setTimeout(r,60)); } return n; }); assert.ok(r>=2&&r<=4,r+' saves'); await c.close(); });
 
 test('save: a second tab picks up the first one\'s edits instead of undoing them',async()=>{
   const c=await device({archive:base()}), a=await c.open(), b=await c.open();

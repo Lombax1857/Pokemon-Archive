@@ -65,7 +65,7 @@ async function device(opt={}){
   await c.route('**/*',async r=>{ const u=r.request().url();
     if(u.startsWith('http://localhost')) return r.continue();
     if(u.startsWith('https://api.github.com/')&&opt.cloud) return opt.cloud.route(r);
-    if(u.includes('pokeapi.co')){ if(opt.log) opt.log.push(u.split('/api/v2/')[1]); const a=pokeapi(u,opt); return a?r.fulfill(a):r.abort(); }
+    if(u.includes('pokeapi.co')){ if(opt.log) opt.log.push(u.split('/api/v2/')[1]); if(opt.slow&&/\/pokemon\//.test(u)) await opt.slow; const a=pokeapi(u,opt); return a?r.fulfill(a):r.abort(); }
     if(opt.route){ const a=opt.route(u,r); if(a) return r.fulfill(a); }
     return r.abort(); });
   const seed={}; if(opt.archive) seed[KEY]=JSON.stringify(opt.archive);

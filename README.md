@@ -20,8 +20,36 @@ Browser storage is per-origin, so a new URL starts empty. Before you switch:
 2. Settings → **↑ Push** (or Export JSON as a backup).
 3. On the new URL, Settings → **Sync settings**, enter the same token and gist ID, **↓ Pull**.
 
+## Keeping two devices in step
+
+With automatic sync on, a device checks the gist when it opens and every minute after that,
+and sends its own changes a few seconds after you stop editing. Changes made on both devices
+are merged. You are only asked when both changed the same thing, and whatever you don't pick
+is kept: this device's copy under Settings → **Restore copy**, the cloud's in the gist's
+revisions.
+
+Open the app once on every device after an update. A device still running a version from
+before December 2026 overwrites the gist without looking.
+
+## Updating
+
+Upload the changed files, or merge the branch that holds them. Devices pick the new page up
+the next time they open online; Settings → **Check for updates** says whether they have.
+`BUILD`, near the top of `sw.js` and in `index.html`, is the version shown in Settings. Change
+it in both when you publish; it has to change when an icon or the manifest does.
+
+## Tests
+
+    npm install --no-save playwright && npx playwright install chromium
+    node tests/run.js
+
+They open the app in a browser against stand-ins for GitHub, PokéAPI and Smogon, so they need
+no token and send nothing. `node tests/run.js sync undo` runs only the tests with those words
+in their name.
+
 ## Files
 
-- `index.html` — the whole app, data included
+- `index.html` — the whole app, data included, one record per line
 - `manifest.webmanifest`, `icon-*.png` — installability
 - `sw.js` — offline shell and sprite cache
+- `tests/` — the tests; the app doesn't need them to run

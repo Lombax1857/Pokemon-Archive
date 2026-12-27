@@ -59,7 +59,9 @@ body::after{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;opac
   62%{transform:scaleY(1) scaleX(1)}
   70%{filter:brightness(1.5)}
   100%{opacity:1;transform:none;filter:none}}
-body.boot .app{animation:crtOn .55s var(--ease) both}
+/* One screenful at a time: the page can be 30,000px tall. Squeezed whole, it played around a
+   middle far out of sight, and the browser scrolled off after it on every reload. */
+body.boot .app{height:100vh;overflow:hidden;animation:crtOn .55s var(--ease) both}
 @media(prefers-reduced-motion:reduce){body::after{display:none}.crt{display:none}
   *{transition:none!important;animation:none!important}}
 body.nocrt::after{display:none}
@@ -299,9 +301,11 @@ img.smo{image-rendering:auto!important}
 .evsum.over{color:var(--danger)}
 /* let the browser skip layout and paint for cards that are scrolled out of view —
    the archive renders 500-650 of them at once */
-.run{content-visibility:auto;contain-intrinsic-size:auto 460px}
-.grid>*,.swatches>*{content-visibility:auto;contain-intrinsic-size:auto 196px}
-.compcard{content-visibility:auto;contain-intrinsic-size:auto 68px}
+.run{content-visibility:auto;contain-intrinsic-size:auto 59px}
+.run.open{contain-intrinsic-size:auto var(--runh,460px)}      /* measured, see learnSizes */
+.grid>*{content-visibility:auto;contain-intrinsic-size:auto var(--cardh,176px)}
+.swatches>*{content-visibility:auto;contain-intrinsic-size:auto 112px}
+.compcard{content-visibility:auto;contain-intrinsic-size:auto var(--comph,68px)}
 .ogrp{content-visibility:auto;contain-intrinsic-size:auto 96px}
 .gamerow{content-visibility:auto;contain-intrinsic-size:auto 44px}
 .slot{contain:layout paint}
@@ -2707,7 +2711,7 @@ function onDark(hex,need=4.5){ let c=rgbOf(hex); const panel=lightness([15,26,40
 /* ================= state ================= */
 /* za has no online Pokedex to re-derive from, and formDex is authored data — both
    must survive a save. Only genuinely recomputable fields belong here. */
-const BUILD='2026-12-27.2129.724ac56';
+const BUILD='2026-12-27.2209.2a0e536';
 const KEY='archive:v1', DERIVED=['swsh','pla','sv','mega','gmax','resolved','sgen'];
 let EDIT=false, held=null, q='', view='parties', idBySlug={}, AVAIL=null, LIVE=false;
 let openRuns=new Set(), expandAll=true, undoAct=null, saveT=null;
@@ -2814,13 +2818,15 @@ function syncChip(){
     :['ok',(SYNC.auto?'Auto':'Manual')+at]));
 }
 /* Something the user changed: it has to be saved, and the other device has to hear of it. */
-function touch(){ editSeq++; SYNC.pending=true; touchCache(); }
+function touch(){ editSeq++; SYNC.pending=true; saveSoon(STORE.kind==='local'?40:1200); }      // on-device storage is instant, the sandbox's is not
 /* Cached look-ups (base stats, form art, Pok\u00e9dex lists) are saved the same way but aren't
    edits. Counting them as edits meant that just opening a Pok\u00e9mon pushed this device's copy
    over whatever the other one had sent. */
-const SAVE_MS=STORE.kind==='local'?300:1200;
-function touchCache(){ clearMemo(); if(!hasStore){setSave('dirty','Unsaved — export');return;}
-  setSave('dirty','Unsaved'); clearTimeout(saveT); saveT=setTimeout(save,SAVE_MS); }
+const touchCache=()=>saveSoon(1200);
+let saveDue=0;
+function saveSoon(ms){ clearMemo(); if(!hasStore){setSave('dirty','Unsaved — export');return;}
+  setSave('dirty','Unsaved'); const due=Date.now()+ms;
+  if(!saveT||due<saveDue){ clearTimeout(saveT); saveDue=due; saveT=setTimeout(save,ms); } }      // never put off one that is due sooner
 /* Both writes start before the first await, so one made as the page closes still lands. */
 function writeLocal(){ return Promise.all([STORE.api.set(KEY,JSON.stringify(snapshot())),STORE.api.set(SKEY,JSON.stringify(SYNC))]); }
 async function save(){ if(!hasStore){toast('Storage unavailable — use Export');return;}
@@ -3440,7 +3446,7 @@ function doSwap(dst){
 
 /* ================= sheet ================= */
 const scrim=$('scrim'), sheet=$('sheet');
-const closeSheet=()=>{ if(!isOn(sheet)) return; sheet.classList.remove('on');scrim.classList.remove('on'); overlayChanged();
+const closeSheet=()=>{ if(!isOn(sheet)) return; sheetNo++; sheet.classList.remove('on');scrim.classList.remove('on'); overlayChanged();
   if(staleView){staleView=false;render();}
   if(remoteDoc&&SYNC.auto) setTimeout(pollRemote,0); };      // it was waiting for the sheet to close
 scrim.onclick=closeSheet;
@@ -3451,8 +3457,13 @@ document.addEventListener('keydown',e=>{
     else if(held){held=null;render();renderDock();} else closeSheet(); }
   if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!overlayOpen()&&!e.target.closest('input,select,textarea')){e.preventDefault();$('q').focus();}
 });
+/* Counts sheets as they open and close. Look-ups take a while, and one that comes back to a
+   different number has been overtaken: its sheet was closed, or another has taken its place. */
+let sheetNo=0;
+const stillHere=()=>{const n=sheetNo; return ()=>n===sheetNo;};
 function openSheet(title,body,after,actions){
   if(!overlayOpen()) opener=document.activeElement;
+  sheetNo++;
   sheet.innerHTML=`<div class="sheethd"><h3>${esc(title)}</h3>
     <span style="margin-left:auto;display:flex;gap:8px">${actions||''}
     <button class="btn sm ghost" id="shClose">Close</button></span></div>
@@ -4284,7 +4295,7 @@ async function fillEveryRibbon(btn,overwrite){
 function setRib(sp,g,plan){ const c=compOf(sp); c.rib=c.rib||{}; if(plan) c.rib[g]=plan; else delete c.rib[g]; }
 async function fillAllRibbons(uid,btn,overwrite,after){
   const f=findRec(uid); const m=f?f.rec:speciesIndex(true).find(r=>slug(r.species)===slug(uid));
-  if(!m)return;
+  if(!m)return; const here=stillHere();
   const has=g=>(((compRead(m.species).rib||{})[g]||{}).m||[]).some(Boolean);
   const gens=ribGens(m).filter(g=>overwrite||!has(g));
   if(!gens.length){toast('Every league already has a moveset');return;}
@@ -4303,7 +4314,7 @@ async function fillAllRibbons(uid,btn,overwrite,after){
   toast(n?n+' of '+gens.length+' leagues filled'+(miss.length?' \u00b7 nothing for '+miss.join(', '):'')
          +' \u2014 review before trusting them'
         :'Smogon had no sets for '+m.species);
-  if(after) after();
+  if(after&&here()) after();
 }
 function ribbonSheet(uid,gen){
   const f=findRec(uid); const m=f?f.rec:speciesIndex(true).find(r=>slug(r.species)===slug(uid));
@@ -4332,12 +4343,13 @@ function ribbonSheet(uid,gen){
       <button class="btn" id="rb_all">Smogon: all gens</button>
       <button class="btn" id="rb_ai">Ask Gemini</button>
       <button class="btn" id="rb_clear">Clear</button></div>`,()=>{
-    const put=r=>{ if(!r||r.error){toast(r&&r.error?'Could not fetch: '+r.error:'Nothing found for '+form.name+' in Gen '+g);return;}
+    const here=stillHere();
+    const put=r=>{ if(!here()) return; if(!r||r.error){toast(r&&r.error?'Could not fetch: '+r.error:'Nothing found for '+form.name+' in Gen '+g);return;}
       [0,1,2,3].forEach(i=>$('rb_m'+i).value=r.moves[i]||'');
       $('rb_i').value=r.item||''; $('rb_a').value=r.ability||'';
       $('rb_src').textContent='Source: '+r.src+' — review, then Save.'; };
-    $('rb_smo').onclick=async()=>{ $('rb_smo').textContent='Looking…';
-      const r=await smogonSet(g,form.name); $('rb_smo').textContent='Fill from Smogon'; put(r); };
+    const busy=(b,word,job)=>async()=>{ const was=b.textContent; b.textContent=word; const r=await job(); b.textContent=was; put(r); };
+    $('rb_smo').onclick=busy($('rb_smo'),'Looking…',()=>smogonSet(g,form.name));
     $('rb_all').onclick=()=>{
       const filled=gens.filter(x=>prof.rib&&prof.rib[x]&&(prof.rib[x].m||[]).some(Boolean));
       const go=ow=>fillAllRibbons(uid,$('rb_all'),ow,()=>ribbonSheet(uid,g));
@@ -4345,10 +4357,8 @@ function ribbonSheet(uid,gen){
         filled.length+' of '+gens.length+' already have a moveset. Replace those too, or only fill the empty ones?',
         'Replace all',()=>go(true),'Only empty',()=>go(false));
       else go(false); };
-    $('rb_ai').onclick=async()=>{
-      if(!GEM.key){ gemSettings(); return; }
-      $('rb_ai').textContent='Thinking\u2026';
-      const r=await geminiSet(g,form.name); $('rb_ai').textContent='Ask Gemini'; put(r); };
+    const ask=busy($('rb_ai'),'Thinking\u2026',()=>geminiSet(g,form.name));
+    $('rb_ai').onclick=()=>GEM.key?ask():gemSettings();
     $('ribSeg').onclick=e=>{const b=e.target.closest('[data-g]');if(b)ribbonSheet(uid,+b.dataset.g);};
     $('rb_save').onclick=()=>{
       const srcTxt=($('rb_src').textContent||'').replace(/^Source:\s*/,'').replace(/\s*—.*$/,'');
@@ -4416,14 +4426,15 @@ function openMon(u,force){
       ${EXTRA.length?`<div class="src">${EXTRA.length} Pokédex${EXTRA.length===1?'':'es'} discovered since this archive was created.</div>`:''}</div>`,
     ()=>{ const b=$('shEdit'); if(b) b.onclick=()=>openMon(u,true);
           const r=$('ribEdit'); if(r) r.onclick=()=>ribbonSheet(u);
-          const ra=$('ribAll'); if(ra) ra.onclick=()=>fillAllRibbons(u,ra,false);
+          const ra=$('ribAll'); if(ra) ra.onclick=()=>fillAllRibbons(u,ra,false,()=>openMon(u));
           const ro=$('ribAllOver'); if(ro) ro.onclick=()=>confirmDlg('Refill every league?',
             'This replaces any moveset already saved for this Pokémon.','Replace all',
-            ()=>fillAllRibbons(u,ro,true));
+            ()=>fillAllRibbons(u,ro,true,()=>openMon(u)));
           const ls=$('lvlSeg'); if(ls) ls.onclick=e=>{const t=e.target.closest('[data-lvl]');
             if(t){statLevel=+t.dataset.lvl; openMon(u);}};
-          if(!DATA.baseStats[statKey(m)]) fetchStats(m).then(s=>{ if(s) openMon(u); });
-          if((m.mega||m.gmax)&&!DATA.altForms[altKey(m)]) fetchAltForms(m).then(f=>{ if(f&&f.length) openMon(u); });
+          const here=stillHere(), again=()=>{ if(!here()) return; const y=sheet.scrollTop; openMon(u); sheet.scrollTop=y; };
+          if(!DATA.baseStats[statKey(m)]) fetchStats(m).then(s=>{ if(s) again(); });
+          if((m.mega||m.gmax)&&!DATA.altForms[altKey(m)]) fetchAltForms(m).then(f=>{ if(f) again(); });
           const ag=sheet.querySelector('.altgrid');
           if(ag) ag.addEventListener('click',ev=>{ const b=ev.target.closest('[data-alt]'); if(!b)return;
             statForm=(b.dataset.alt==='base')?null:+b.dataset.alt; openMon(u); }); },
@@ -4718,7 +4729,8 @@ function vgcSheet(species){
     const sum=()=>{const t=evTotal(),el=$('evsum');
       el.textContent=t+' / 510'; el.className='evsum'+(t>510?' over':'');};
     STATS6.forEach((_,i)=>$('ev'+i).addEventListener('input',sum)); sum();
-    const put=x=>{ if(!x||x.error){toast(x&&x.error?x.error:'Nothing found for '+r.species);return;}
+    const here=stillHere();
+    const put=x=>{ if(!here()) return; if(!x||x.error){toast(x&&x.error?x.error:'Nothing found for '+r.species);return;}
       [0,1,2,3].forEach(i=>$('vg_m'+i).value=x.moves[i]||'');
       if(x.ability)$('vg_a').value=x.ability;
       if(x.item)$('vg_i').value=x.item;
@@ -4728,11 +4740,10 @@ function vgcSheet(species){
       if(x.evs)STATS6.forEach((st,i)=>{$('ev'+i).value=+x.evs[st.toLowerCase()]||0;});
       if('ivs' in x)STATS6.forEach((st,i)=>{const n=(x.ivs||{})[st.toLowerCase()];$('vi'+i).value=n==null?31:+n;});
       sum(); $('vg_src').textContent='Source: '+x.src+(x.singles?' (a singles set: Smogon has no doubles set for it)':'')+' \u2014 review, then Save.'; };
-    $('vg_smo').onclick=async()=>{ $('vg_smo').textContent='Looking\u2026';
-      const x=await smogonSet(9,r.species,true); $('vg_smo').textContent='Fill from Smogon'; put(x); };
-    $('vg_ai').onclick=async()=>{ if(!GEM.key){gemSettings();return;}
-      $('vg_ai').textContent='Thinking\u2026'; const x=await geminiVGC(r.species);
-      $('vg_ai').textContent='Ask Gemini'; put(x); };
+    const busy=(b,word,job)=>async()=>{ const was=b.textContent; b.textContent=word; const x=await job(); b.textContent=was; put(x); };
+    $('vg_smo').onclick=busy($('vg_smo'),'Looking\u2026',()=>smogonSet(9,r.species,true));
+    const ask=busy($('vg_ai'),'Thinking\u2026',()=>geminiVGC(r.species));
+    $('vg_ai').onclick=()=>GEM.key?ask():gemSettings();
     $('vg_save').onclick=()=>{
       const evs=STATS6.map((_,i)=>Math.max(0,Math.min(252,parseInt($('ev'+i).value,10)||0)));
       if(evs.reduce((a,b)=>a+b,0)>510){toast('EVs add up to more than 510 \u2014 trim them first');return;}
@@ -5014,8 +5025,36 @@ $('exportBtn').onclick=()=>{closePops();exportJSON();};
 $('importBtn').onclick=()=>{closePops();importJSON();};
 
 /* ================= routing ================= */
-function render(){
-  const at=document.activeElement, inPage=at&&at.closest&&at.closest('.page');
+/* Cards far off screen aren't laid out; the browser works from an estimate of their height, and
+   a redraw makes it forget the ones it had measured. With poor estimates the page slid several
+   runs away after every edit. So give it real heights to go by, and put whatever was at the top
+   of the screen back where it was. */
+function learnSizes(){
+  for(const [sel,name] of [['.run.open','--runh'],['.grid>*','--cardh'],['.compcard','--comph']]){
+    const h=[...document.querySelectorAll('#v-'+view+' '+sel)].map(e=>e.getBoundingClientRect())
+      .filter(r=>r.top<innerHeight&&r.bottom>0).map(r=>r.height);
+    if(h.length) document.documentElement.style.setProperty(name,Math.round(h.reduce((a,b)=>a+b)/h.length)+'px'); }
+}
+const CARDS=['.run','.grid>*','.compcard','.gamerow'];
+function topOfScreen(){
+  if(scrollY<1) return null;
+  const bar=document.querySelector('.topbar').getBoundingClientRect().bottom, out=[];
+  for(const e of document.querySelectorAll(CARDS.map(s=>'#v-'+view+' '+s).join())){
+    const top=e.getBoundingClientRect(); if(top.bottom<=bar+1) continue;
+    const id=e.matches('.grid>*')?e.matches('.slot')?e:e.querySelector('.slot'):e;
+    out.push([['run','uid','sp','game'].filter(k=>id.dataset[k]!=null).map(k=>`[data-${k}="${CSS.escape(id.dataset[k])}"]`)[0],top.top]);
+    if(out.length>7) break; }                         // a few, in case the first one is what just changed
+  return out.length?out:null;
+}
+function backTo(spots){
+  const fix=()=>{ for(const [sel,top] of spots){ const e=document.querySelector('#v-'+view+' '+sel); if(!e) continue;
+    const by=(e.closest('.grid>*')||e).getBoundingClientRect().top-top; if(Math.abs(by)>1) window.scrollBy(0,by); return; } };
+  fix(); const y=scrollY;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(scrollY===y) fix(); }));     // once what is on screen has its real height
+}
+function render(fresh){
+  const at=document.activeElement, inPage=at&&at.closest&&at.closest('.page'), spots=fresh===true?null:topOfScreen();
+  if(spots) learnSizes();                      // now, while the old cards are still there to measure
   if(view==='parties')renderParties();
   else if(view==='pool')renderPool();
   else if(view==='comp')renderComp();
@@ -5024,6 +5063,8 @@ function render(){
   $('nParties').textContent=DATA.playthroughs.length;
   $('nPool').textContent=availCount();
   if(inPage&&!at.isConnected){ const back=sameSpot(at); if(back) back.focus({preventScroll:true}); }
+  if(spots) backTo(spots);
+  else requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(scrollY<1) learnSizes(); }));
 }
 const VIEWS=['parties','pool','comp','stats','settings'];
 const hashView=()=>VIEWS.find(v=>'#'+v===location.hash);
@@ -5034,7 +5075,7 @@ function show(v){ view=v;
   $('searchWrap').style.visibility=v==='stats'||v==='settings'?'hidden':'';      // nothing there to search
   document.querySelectorAll('.navbtn').forEach(b=>b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   $('q').placeholder=innerWidth<=860?'Search':v==='pool'?'Search the pool':(v==='comp'?'Search species':'Search nickname, species or game');
-  render(); window.scrollTo({top:0,behavior:'instant'});
+  render(true); window.scrollTo({top:0,behavior:'instant'});
 }
 let rz; window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(view==='stats')renderStats();},200);});
 window.addEventListener('beforeunload',e=>{flush();if($('saveChip').classList.contains('dirty')){e.preventDefault();e.returnValue='';}});
@@ -5044,6 +5085,9 @@ window.addEventListener('error',ev=>{
   const s=$('liveTxt'); if(s&&!s.dataset.err){s.dataset.err='1';s.textContent='Script error — see console';}
   console.error('[archive]',ev.message,ev.filename+':'+ev.lineno);
 });
+/* Closing a sheet can step back through the history, and the browser would put back the scroll
+   position it had noted there, even if the page has been redrawn since. */
+try{ history.scrollRestoration='manual'; }catch(e){}
 ensureIds(); migrateComp();
 document.body.classList.toggle('smooth',era===0);
 if(DATA.availSeed){                    // Pokedex membership captured 2026-07-30, baked in
@@ -5060,17 +5104,11 @@ if(DATA.availSeed){                    // Pokedex membership captured 2026-07-30
 </script>
 <script>
 if('serviceWorker' in navigator){
-  addEventListener('load',()=>{
-    navigator.serviceWorker.register('./sw.js').then(r=>{
-      r.addEventListener('updatefound',()=>{
-        const w=r.installing;
-        w&&w.addEventListener('statechange',()=>{
-          if(w.state==='installed'&&navigator.serviceWorker.controller){
-            checkUpdate().catch(()=>{});          // the page may already be the new one
-          }});
-      });
-    }).catch(()=>{});
-  });
+  addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  /* Wait until a new worker has taken over before asking whether the page is out of date: the
+     question would keep the old one busy, and it only steps aside once it is idle. */
+  if(navigator.serviceWorker.controller)
+    navigator.serviceWorker.addEventListener('controllerchange',()=>checkUpdate().catch(()=>{}));
 }
 </script>
 </body>
