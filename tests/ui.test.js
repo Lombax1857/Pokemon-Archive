@@ -93,7 +93,21 @@ test('text: names and type chips are readable whatever their colour',async()=>{
     const all=[...Object.values(DATA.typeColors),...Object.values(DATA.gameColors).map(g=>g.hex)]; return all.filter(h=>ratio(onDark(h),'#0f1a28')<4.4||ratio(h,ink(h,1))<4.2); }); assert.deepEqual(bad,[]);
   await p.evaluate(()=>vgcSheet('Garchomp')); assert.notEqual(await p.evaluate(()=>getComputedStyle(sheet.querySelector('.hname')).color),await p.evaluate(()=>{const e=document.createElement('i');e.style.color=tcol('Dragon');document.body.append(e);return getComputedStyle(e).color;})); await c.close(); });
 
-test('text: the quiet grey is readable on every background',async()=>{
-  const c=await device(), p=await c.open(); const worst=await p.evaluate(()=>{ const v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(), lum=h=>{const x=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);return .2126*x[0]+.7152*x[1]+.0722*x[2];};
-    return Math.min(...['--ink2','--ink3'].flatMap(t=>['--bg','--surf','--surf2','--surf3'].map(b=>(lum(v(t))+.05)/(lum(v(b))+.05)))); }); assert.ok(worst>=4.5,'contrast '+worst.toFixed(2)); await c.close(); });
+test('text: every page is readable in its own colour',async()=>{
+  const c=await device(), p=await c.open(); const low=await p.evaluate(()=>{
+    const g=Object.assign(document.createElement('canvas'),{width:1,height:1}).getContext('2d',{willReadFrequently:true});
+    const lum=v=>{ g.clearRect(0,0,1,1); g.fillStyle=v; g.fillRect(0,0,1,1); return lightness([...g.getImageData(0,0,1,1).data].slice(0,3)); };
+    const out=[], look=(where,e)=>{ const box=document.createElement('i'); e.append(box); const v=n=>{ box.style.color='var('+n+')'; return lum(getComputedStyle(box).color); }, ratio=(a,b)=>{const [x,y]=[v(a)+.05,v(b)+.05].sort((m,n)=>n-m);return x/y;};
+      for(const [a,b] of [...['--ink','--ink2','--ink3','--acc'].flatMap(a=>['--bg','--surf','--surf2'].map(b=>[a,b])),['--ink','--line'],['--on','--acc']]) if(ratio(a,b)<4.5) out.push(where+' '+a+' on '+b+' '+ratio(a,b).toFixed(2)); box.remove(); };
+    for(const v of VIEWS){ document.body.dataset.view=v; look(v,document.body); }
+    for(const k of ['','info','shadow','rib','vgc']){ sheet.dataset.kind=k; look('sheet '+k,sheet); } return out; }); assert.deepEqual(low,[]); await c.close(); });
+
+test('text: names and details are readable on every plate',async()=>{
+  const c=await device(), p=await c.open(); const low=await p.evaluate(()=>{
+    const g=Object.assign(document.createElement('canvas'),{width:1,height:1}).getContext('2d',{willReadFrequently:true}), out=[];
+    const lum=v=>{ g.clearRect(0,0,1,1); g.fillStyle=v; g.fillRect(0,0,1,1); return lightness([...g.getImageData(0,0,1,1).data].slice(0,3)); };
+    for(const [name,html] of [['green','<b class="slot">'],['purple','<b class="slot isShadow">'],['held','<b class="slot picked">'],['held purple','<b class="slot isShadow picked">'],['out on a team','<div class="deployed"><b class="slot">'],['planned','<b class="compcard ready">'],['unplanned','<b class="compcard">']]){
+      const d=document.createElement('div'); d.innerHTML=html; document.body.append(d); const e=d.querySelector('b'), i=document.createElement('i'); e.append(i); const v=n=>{ i.style.color=n; return lum(getComputedStyle(i).color); };
+      for(const text of ['#fff','var(--sub)']) for(const fill of ['var(--p1)','var(--p2)']){ const r=(v(text)+.05)/(v(fill)+.05); if(r<4.5) out.push(name+' '+text+' on '+fill+' '+r.toFixed(2)); } d.remove(); }
+    return out; }); assert.deepEqual(low,[]); await c.close(); });
 };

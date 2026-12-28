@@ -10,8 +10,8 @@
   "minimal-ui"
  ],
  "orientation": "any",
- "background_color": "#05080f",
- "theme_color": "#05080f",
+ "background_color": "#101d14",
+ "theme_color": "#101d14",
  "lang": "en",
  "dir": "ltr",
  "categories": [
@@ -43,6 +43,10 @@
   {
    "name": "Pool",
    "url": "./#pool"
+  },
+  {
+   "name": "Shadow Monitor",
+   "url": "./#shadow"
   },
   {
    "name": "Competitive",

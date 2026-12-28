@@ -2,7 +2,7 @@
    The saved page renews itself every time the app opens online, so uploading a new index.html
    is enough. Change BUILD (here and in index.html) when an icon or the manifest changes; old
    caches are dropped on activate. */
-const BUILD='41794b7';
+const BUILD='9381928';
 const SHELL_V='archive-shell-'+BUILD;
 const MEDIA_V='archive-media-v2';   // sprites never change, so this one persists; v1 could hold failed downloads
 const PAGE='./index.html';
