@@ -1,7 +1,11 @@
 # The Archive
 
-A Pokémon playthrough record: living dex, ribbon planning across every generation,
-and VGC team building. Single-page app, no backend.
+A Pokémon playthrough record: living dex, Shadow Pokémon and their Heart Gauges, ribbon
+planning across every generation, and VGC team building. Single-page app, no backend.
+
+The interface is modelled on Pokémon Colosseum and XD: party plates that are green, or purple
+for a Shadow Pokémon, and a colour for each kind of page. That colour is one number, `--h`,
+set near the top of the stylesheet in `index.html`; everything on the page follows from it.
 
 ## Hosting it on GitHub Pages
 
