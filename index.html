@@ -2736,7 +2736,7 @@ function onDark(hex,need=4.5){ let c=rgbOf(hex); const panel=lightness([32,48,50
 /* ================= state ================= */
 /* za was ticked by hand and formDex is authored data, so both must survive a save.
    Only genuinely recomputable fields belong here. */
-const BUILD='2026-12-28.1442.9381928';
+const BUILD='2026-12-28.1446.6ead2ff';
 const KEY='archive:v1', DERIVED=['swsh','pla','sv','mega','gmax','resolved','sgen'];
 let EDIT=false, held=null, q='', view='parties', idBySlug={}, AVAIL=null, LIVE=false;
 let openRuns=new Set(), expandAll=true, undoAct=null, saveT=null;
@@ -4546,7 +4546,7 @@ function openMon(u,force){
   openSheet((m.nick||m.species)+(game?' in '+game:' in the Pool'),`<div class="info"><div class="infoL">
     <div class="viewer${inShadow(m)?' isShadow':''}">${imgTag(m,'')}</div>
     <div class="vname"><div class="hname">${esc(m.nick||m.species)}</div>
-      <div class="hsub"><span>${esc(m.species)}</span>${m.dex?`<span>#${String(m.dex).padStart(3,'0')}</span>`:''}
+      <div class="hsub"><span>${esc(m.species)}</span>${m.dex?`<span>#${String(m.dex).padStart(3,'0')}</span>`:''}${shiny?'<span>Shiny</span>':''}
         ${(()=>{const e=effEra(m);let t='';
           if(e.v!==era) t+=`<span class="oldest">Oldest art: ${e.n}</span>`;
           if(shiny&&!e.sh) t+=`<span class="oldest dim">${e.l} predates shiny Pokémon</span>`;
