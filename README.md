@@ -51,5 +51,6 @@ in their name.
 
 - `index.html` — the whole app, data included, one record per line
 - `manifest.webmanifest`, `icon-*.png` — installability
+- `balls/` — ball art kept with the app rather than on Imgur; list a new one in `sw.js` so it works offline
 - `sw.js` — offline shell and sprite cache
 - `tests/` — the tests; the app doesn't need them to run

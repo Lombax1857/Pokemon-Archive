@@ -3,11 +3,12 @@
 const fs=require('fs'), os=require('os'), path=require('path'), http=require('http');
 module.exports=({test,assert,serve,until,browser,ROOT})=>{
 const PICTURE='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#fff"/><rect x="15" y="15" width="10" height="10" fill="#c00"/></svg>';
-async function site(){
+async function site(balls=true){
   const s={dir:fs.mkdtempSync(path.join(os.tmpdir(),'archive-')),delay:0,sprites:200,asked:0};
   const host=http.createServer((q,r)=>{ s.asked++; r.writeHead(s.sprites,{'access-control-allow-origin':'*','cache-control':'no-store',...(s.sprites===200?{'content-type':'image/svg+xml'}:{})}); r.end(s.sprites===200?PICTURE:''); });
   await new Promise(r=>host.listen(0,r));
   for(const f of fs.readdirSync(ROOT)) if(/\.(html|js|png|webmanifest)$/.test(f)) fs.copyFileSync(path.join(ROOT,f),path.join(s.dir,f));
+  if(balls) fs.cpSync(path.join(ROOT,'balls'),path.join(s.dir,'balls'),{recursive:true});
   const page=path.join(s.dir,'index.html'); fs.writeFileSync(path.join(s.dir,'notes.html'),'<title>something else</title>');
   s.edit=f=>fs.writeFileSync(page,f(fs.readFileSync(page,'utf8')));
   s.edit(t=>t.replace(/const SB='[^']+'/,`const SB='http://localhost:${host.address().port}/raw.githubusercontent.com/'`));
@@ -23,6 +24,11 @@ const team=(p,run,want)=>p.evaluate(async([run,want])=>{ document.querySelector(
 test('offline: a sprite that failed once is asked for again',async()=>{
   const s=await site(); s.sprites=429; const p=await s.open(); await p.reload(); assert.equal(await team(p,0),0);
   s.sprites=200; await p.reload(); assert.equal(await team(p,0,6),6); await s.end(); });
+
+test('offline: the app\'s own ball art shows without a connection, and may be missing',async()=>{
+  const drawn=p=>p.evaluate(()=>Promise.all(Object.values(DATA.logos).filter(u=>u.startsWith('balls/')).map(async u=>!!await sampleBall(u))));
+  const s=await site(), p=await s.open(); await s.ctx.setOffline(true); await p.reload(); await p.waitForSelector('.run'); assert.deepEqual(await drawn(p),[true,true,true]); await s.end();
+  const t=await site(false), q=await t.open(); await t.ctx.setOffline(true); await q.reload(); await q.waitForSelector('.run'); assert.deepEqual(await drawn(q),[false,false,false]); await t.end(); });
 
 test('offline: pictures are kept at their real size, and work without a connection',async()=>{
   const s=await site(), p=await s.open(), used=()=>p.evaluate(async()=>(await navigator.storage.estimate()).usage), was=await used(); await p.reload();
