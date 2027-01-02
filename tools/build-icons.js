@@ -22,10 +22,10 @@ const PAGE = '/tools/icon.html';
 const RUN_MS = 60000;
 
 const ICONS = [
-  { file: 'icon-512.png',          size: 512, maskable: 0 },
-  { file: 'icon-192.png',          size: 192, maskable: 0 },
-  { file: 'icon-180.png',          size: 180, maskable: 0 },
-  { file: 'icon-maskable-512.png', size: 512, maskable: 1 },
+  { file: 'icon-green-512.png',          size: 512, maskable: 0 },
+  { file: 'icon-green-192.png',          size: 192, maskable: 0 },
+  { file: 'icon-green-180.png',          size: 180, maskable: 0 },
+  { file: 'icon-green-maskable-512.png', size: 512, maskable: 1 },
 ];
 const BY_NAME = new Map(ICONS.map(j => [j.file, j]));
 const MIME = {
